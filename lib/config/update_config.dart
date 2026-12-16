@@ -1,6 +1,7 @@
 /// Saluran update KHUSUS KlipPod Direct.
 ///
-/// JANGAN pakai repo `jenovatech1/yt-downloader` — itu untuk user gratis lama.
+/// JANGAN publish ke Releases source repo `jenovatech1/klippod-direct`
+/// (dulu `yt-downloader`) — itu masih dipakai redirect update user gratis lama.
 class UpdateConfig {
   static const githubOwner = 'jenovatech1';
   static const githubRepo = 'klippod-direct-releases';

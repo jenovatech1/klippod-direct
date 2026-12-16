@@ -1,6 +1,6 @@
 # KlipPod Direct (APK berbayar)
 
-Branch: `feature/klippod-direct-apk`
+Source repo: `jenovatech1/klippod-direct` (dulu `yt-downloader`)
 
 ## Produk
 
@@ -15,10 +15,10 @@ Branch: `feature/klippod-direct-apk`
 | Produk | applicationId | Update channel |
 |--------|---------------|----------------|
 | KlipPod Play | `com.jenovatech.klippod` | Play In-App Update |
-| YT Downloader (gratis lama) | `com.agung.ytdownloader.yt_downloader` | `jenovatech1/yt-downloader` |
+| YT Downloader (gratis lama) | `com.agung.ytdownloader.yt_downloader` | release lama di repo ini (redirect dari `yt-downloader`) |
 | **KlipPod Direct** | `com.jenovatech.klippod.direct` | `jenovatech1/klippod-direct-releases` |
 
-Jangan publish APK Direct ke release `yt-downloader` — user gratis lama tidak boleh dapat update ini.
+Jangan publish APK Direct ke **Releases** source repo ini — user gratis lama masih cek channel lama (redirect). Upload APK Direct hanya ke `klippod-direct-releases`.
 
 ## Monetisasi
 

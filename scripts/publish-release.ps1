@@ -1,5 +1,5 @@
 # Build APK KlipPod Direct lalu unggah ke repo update KHUSUS Direct.
-# JANGAN publish ke jenovatech1/yt-downloader.
+# JANGAN publish ke Releases source repo jenovatech1/klippod-direct.
 param(
     [string]$Notes = ""
 )
