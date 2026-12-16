@@ -1,0 +1,6 @@
+﻿Bundled Klippod BGM — procedural soft pads (generated sine beds).
+Intended as temporary library beds for in-app preview/render.
+Replace with licensed CC0 tracks when available (see SOURCE.txt).
+
+These generated WAV beds are original to Klippod tooling and may be used
+in rendered clips without attribution.

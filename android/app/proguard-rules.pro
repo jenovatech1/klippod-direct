@@ -1,23 +1,14 @@
-# yt-dlp / youtubedl-android (Seal-compatible)
-# Release crash on initPython: ExceptionInInitializerError in ZipUtils
-# tanpa keep commons-compress + SourceFile (youtubedl-android#234).
--dontobfuscate
--keepattributes SourceFile,LineNumberTable,InnerClasses,EnclosingMethod,*Annotation*
+# FFmpegKit - keep all classes and native methods
+# Required because ffmpeg_kit_16kb does not ship a consumer-rules.pro,
+# so Flutter's R8 (isMinifyEnabled=true) strips these classes at release build.
+-keep class com.arthenica.ffmpegkit.** { *; }
+-keep class com.arthenica.smartexception.** { *; }
 
--keep class com.yausername.** { *; }
--keep class org.apache.commons.compress.** { *; }
--keep class com.ashishpipaliya.extractor.** { *; }
--dontwarn com.yausername.**
--dontwarn org.apache.commons.compress.**
+# Keep all JNI native method registrations
+-keepclasseswithmembers class * {
+    native <methods>;
+}
 
-# Flutter / plugins
--keep class io.flutter.** { *; }
--keep class io.flutter.plugins.** { *; }
-
-# Legacy NewPipe remnants (harmless if unused)
--dontwarn java.beans.**
--dontwarn javax.script.**
--keep class org.mozilla.javascript.** { *; }
--keep class org.schabi.newpipe.** { *; }
--keep class com.github.TeamNewPipe.** { *; }
--keep class okhttp3.** { *; }
+# package:jni (used by gal) - keep JNI bridge classes
+-keep class com.github.dart_lang.jni.** { *; }
+-keep class com.github.dart_lang.jni_flutter.** { *; }

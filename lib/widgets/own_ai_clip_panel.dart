@@ -1,15 +1,8 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
-import '../services/own_ai_clip.dart';
-import '../theme/app_theme.dart';
-
-/// Clipboard Android sering memotong teks panjang (~20k+ karakter).
-const _kClipboardWarnChars = 18000;
+import 'package:klippod/services/own_ai_clip.dart';
+import 'package:klippod/theme/app_theme.dart';
 
 class OwnAiClipPanel extends StatefulWidget {
   const OwnAiClipPanel({
@@ -18,29 +11,22 @@ class OwnAiClipPanel extends StatefulWidget {
     required this.exportFileName,
     required this.onApply,
     this.applying = false,
-    this.initialPaste = '',
+    this.videoDuration = const Duration(hours: 2),
   });
 
   final String? exportText;
   final String exportFileName;
   final ValueChanged<String> onApply;
   final bool applying;
-  final String initialPaste;
+  final Duration videoDuration;
 
   @override
   State<OwnAiClipPanel> createState() => _OwnAiClipPanelState();
 }
 
 class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
-  late final TextEditingController _pasteCtrl;
+  final _pasteCtrl = TextEditingController();
   bool _copied = false;
-  bool _downloading = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _pasteCtrl = TextEditingController(text: widget.initialPaste);
-  }
 
   @override
   void dispose() {
@@ -50,227 +36,91 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
 
   bool get _exportReady => widget.exportText?.trim().isNotEmpty == true;
 
-  OwnAiParseResult get _preview => parseOwnAiClipPaste(_pasteCtrl.text);
-
-  Future<void> _copyExport() async {
-    final text = widget.exportText;
-    if (text == null || text.isEmpty) return;
-
-    if (text.length > _kClipboardWarnChars && mounted) {
-      final go = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Transkrip panjang'),
-          content: Text(
-            'Copy mungkin tidak lengkap di chat (${text.length} karakter). '
-            'Lebih aman pakai Download file.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Copy tetap'),
-            ),
-          ],
-        ),
-      );
-      if (go != true) return;
-    }
-
-    await Clipboard.setData(ClipboardData(text: text));
-    if (!mounted) return;
-    setState(() => _copied = true);
-    Future<void>.delayed(const Duration(milliseconds: 1600), () {
-      if (mounted) setState(() => _copied = false);
-    });
-  }
-
-  Future<void> _downloadExport() async {
-    final text = widget.exportText;
-    if (text == null || text.isEmpty || _downloading) return;
-    setState(() => _downloading = true);
-    try {
-      final safeName = widget.exportFileName.trim().isNotEmpty
-          ? widget.exportFileName
-          : 'transkrip_clip.txt';
-      const channel = MethodChannel('yt_downloader/files');
-      final raw = await channel.invokeMethod<Map<dynamic, dynamic>>(
-        'savePublicText',
-        {'fileName': safeName, 'content': text},
-      );
-      final location = raw?['location']?.toString() ?? 'Documents/YT Downloader';
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Tersimpan di $location — di AI pilih file → Recent / Documents',
-          ),
-          duration: const Duration(seconds: 4),
-        ),
-      );
-    } catch (e) {
-      // Fallback: Downloads publik kalau MediaStore gagal.
-      try {
-        final dir = await getDownloadsDirectory() ??
-            await getApplicationDocumentsDirectory();
-        final exports = Directory(p.join(dir.path, 'YT Downloader'));
-        await exports.create(recursive: true);
-        final safeName = widget.exportFileName.trim().isNotEmpty
-            ? widget.exportFileName
-            : 'transkrip_clip.txt';
-        final file = File(p.join(exports.path, safeName));
-        await file.writeAsString(text);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tersimpan di Download/YT Downloader/${file.uri.pathSegments.last}'),
-            duration: const Duration(seconds: 4),
-          ),
-        );
-      } catch (e2) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Gagal simpan file: $e2')),
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _downloading = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final preview = _preview;
+    final preview = parseOwnAiClipPaste(_pasteCtrl.text, widget.videoDuration);
     final canApply = preview.ok && !widget.applying;
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: _exportReady
-            ? AppColors.primary.withValues(alpha: 0.06)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            ? AppTheme.accentStrong.withValues(alpha: 0.08)
+            : AppTheme.surfaceRaised,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: _exportReady
-              ? AppColors.primary.withValues(alpha: 0.28)
-              : theme.dividerColor.withValues(alpha: 0.5),
+          color: _exportReady ? AppTheme.accentStrong.withValues(alpha: 0.35) : AppTheme.separator,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Clip dengan AI sendiri',
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Kami transcribe. ChatGPT / Claude / Gemini kamu pilih momen.',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  'Clip dengan AI sendiri',
+                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
                   color: _exportReady
-                      ? AppColors.primary.withValues(alpha: 0.12)
-                      : theme.colorScheme.surfaceContainerHigh,
+                      ? AppTheme.accentStrong.withValues(alpha: 0.15)
+                      : AppTheme.surfaceRaised,
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
                   _exportReady ? 'Transkrip siap' : 'Menunggu transcribe',
                   style: theme.textTheme.labelSmall?.copyWith(
-                    color: _exportReady
-                        ? AppColors.primary
-                        : theme.colorScheme.onSurfaceVariant,
+                    color: _exportReady ? AppTheme.accentStrong : Colors.white54,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Expanded(
-                child: _stepChip('1. Transcribe', 'Groq/Gemini Whisper'),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: _stepChip('2. Kirim ke AI', 'Copy / download file'),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: _stepChip('3. Paste balasan', 'JSON di bawah'),
-              ),
-            ],
+          const SizedBox(height: 6),
+          Text(
+            'KlipPod transcribe. ChatGPT / Claude / Gemini kamu pilih momen.',
+            style: theme.textTheme.bodySmall?.copyWith(color: Colors.white54),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              FilledButton.tonalIcon(
-                onPressed: _exportReady ? _copyExport : null,
-                icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
-                label: Text(_copied ? 'Tersalin' : 'Copy ke chat'),
-              ),
-              FilledButton.tonalIcon(
-                onPressed: _exportReady && !_downloading ? _downloadExport : null,
-                icon: _downloading
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.download_rounded),
-                label: Text(_downloading ? 'Menyimpan...' : 'Download'),
-              ),
-            ],
+          FilledButton.tonalIcon(
+            onPressed: _exportReady
+                ? () async {
+                    await Clipboard.setData(
+                      ClipboardData(text: widget.exportText!),
+                    );
+                    setState(() => _copied = true);
+                    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+                      if (mounted) setState(() => _copied = false);
+                    });
+                  }
+                : null,
+            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
+            label: Text(_copied ? 'Tersalin' : 'Copy ke chat'),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           TextField(
             controller: _pasteCtrl,
             onChanged: (_) => setState(() {}),
             maxLines: 6,
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontFamily: 'monospace',
-              height: 1.35,
-            ),
-            decoration: InputDecoration(
-              labelText: 'Paste balasan AI di sini',
-              hintText:
-                  '{"clips":[{"start_time":"00:05:12.000","end_time":"00:06:05.000",'
-                  '"hook_text":"...","score":92}]}',
-              border: const OutlineInputBorder(),
-              alignLabelWithHint: true,
+            style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
+            decoration: const InputDecoration(
+              labelText: 'Paste balasan AI',
+              border: OutlineInputBorder(),
             ),
           ),
           if (_pasteCtrl.text.trim().isNotEmpty && preview.ok)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                '${preview.clips.length} clip terdeteksi — siap dipakai',
+                '${preview.clips.length} clip terdeteksi',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.primary,
+                  color: AppTheme.accentStrong,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -280,9 +130,7 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                 preview.error ?? '',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+                style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error),
               ),
             ),
           const SizedBox(height: 10),
@@ -290,41 +138,7 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
             width: double.infinity,
             child: FilledButton(
               onPressed: canApply ? () => widget.onApply(_pasteCtrl.text) : null,
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(48),
-                backgroundColor: AppColors.primary,
-              ),
-              child: Text(
-                widget.applying ? 'Memakai hasil AI...' : 'Pakai hasil AI',
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _stepChip(String title, String sub) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surface.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          Text(
-            sub,
-            style: theme.textTheme.labelSmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+              child: Text(widget.applying ? 'Memakai hasil AI...' : 'Pakai hasil AI'),
             ),
           ),
         ],

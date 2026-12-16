@@ -47,7 +47,6 @@ class ClipPlanShard {
   final int index;
 }
 
-/// Pecah transkrip ber-timestamp per baris agar tiap shard muat TPM budget.
 List<String> splitTranscriptForTpm(
   String transcript, {
   int? tokenBudget,
@@ -99,7 +98,9 @@ List<String> splitTranscriptForTpm(
   }
   if (buf.isNotEmpty) shards.add(buf.join('\n'));
   if (shards.isEmpty) {
-    return [text.substring(0, math.min(text.length, ClipPlanBudget.maxTranscriptChars))];
+    return [
+      text.substring(0, math.min(text.length, ClipPlanBudget.maxTranscriptChars)),
+    ];
   }
   return shards;
 }
@@ -131,7 +132,6 @@ List<({int min, int max})> distributeClipCounts(
   return out;
 }
 
-/// Shard 0 → preferred, 1 → next model, … (round-robin). Bukan failover spam.
 List<ClipPlanShard> buildClipPlanShards(
   String transcript, {
   required List<String> modelChain,
@@ -147,32 +147,19 @@ List<ClipPlanShard> buildClipPlanShards(
     ...modelChain.where((m) => m != preferred),
   ];
   final pieces = splitTranscriptForTpm(transcript);
-  final capped = _capPieces(pieces, 3);
   final counts = distributeClipCounts(
-    capped.length,
+    pieces.length,
     math.max(1, minClips),
     math.max(minClips, maxClips),
   );
   return [
-    for (var i = 0; i < capped.length; i++)
+    for (var i = 0; i < pieces.length; i++)
       ClipPlanShard(
-        text: capped[i],
+        text: pieces[i],
         model: chain[i % chain.length],
         minClips: counts[i].min,
         maxClips: counts[i].max,
         index: i,
       ),
   ];
-}
-
-List<String> _capPieces(List<String> pieces, int max) {
-  if (pieces.length <= max) return pieces;
-  final out = <String>[];
-  final size = (pieces.length / max).ceil();
-  for (var i = 0; i < pieces.length; i += size) {
-    final end = math.min(i + size, pieces.length);
-    out.add(pieces.sublist(i, end).join('\n'));
-    if (out.length >= max) break;
-  }
-  return out;
 }

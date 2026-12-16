@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
-import '../config/get_clip_config.dart';
-import 'clip_ai_service.dart';
+import '../models/clip_models.dart';
+import '../utils/clip_suggest_prompt.dart';
+import 'groq_service.dart';
 
-/// Mirror desktop `src/lib/openrouter.ts` — clip plan saja (tidak ada Whisper).
+/// Mirror desktop `src/lib/openrouter.ts` — clip plan / translate (bukan Whisper).
 class OpenRouterService {
   OpenRouterService({http.Client? client}) : _client = client ?? http.Client();
 
@@ -14,8 +16,16 @@ class OpenRouterService {
   static const apiUrl = 'https://openrouter.ai/api/v1';
   static const freeModel = 'openrouter/free';
   static const keysUrl = 'https://openrouter.ai/keys';
+  static const clipModelId = 'openrouter/free';
   static const maxTranscriptChars = 80000;
   static const maxOutputTokens = 32768;
+
+  static bool isOpenRouterClipModel(String? modelId) {
+    final id = (modelId ?? '').trim().toLowerCase();
+    return id == clipModelId ||
+        id == 'openrouter' ||
+        id.startsWith('openrouter/');
+  }
 
   Future<void> verifyApiKey({required String apiKey}) async {
     final key = apiKey.trim();
@@ -37,30 +47,35 @@ class OpenRouterService {
     }
   }
 
-  Future<List<HookCandidate>> suggestHooks({
+  Future<List<ClipSegment>> suggestHooks({
     required String transcript,
     required Duration videoDuration,
     required String apiKey,
+    required GroqPromptMode promptMode,
+    required AutoClipEngine engine,
+    required String clipDurationHint,
+    int? minClips,
+    int? maxClips,
+    List<(Duration start, Duration end)>? excludeRanges,
+    String? customPrompt,
   }) async {
-    final trimmed = transcript.length > maxTranscriptChars
-        ? '${transcript.substring(0, maxTranscriptChars ~/ 2)}\n...\n'
-            '${transcript.substring(transcript.length - maxTranscriptChars ~/ 2)}'
+    final fitted = transcript.length > maxTranscriptChars
+        ? TranscriptResult.trimForClipPlan(
+            transcript,
+            maxChars: maxTranscriptChars,
+          )
         : transcript;
-    final durSec = videoDuration.inSeconds;
-    final prompt = [
-      'Analis clip short-form (Reels/TikTok/Shorts). Bahasa hook = bahasa transkrip.',
-      '⚠️ DURASI KLIP WAJIB ${GetClipConfig.durationPrompt}.',
-      'Durasi video sekitar ${(durSec / 60).round()} menit ($durSec detik).',
-      'Hasilkan 3-${GetClipConfig.maxClips} kandidat klip (usahakan mendekati ${GetClipConfig.maxClips}).',
-      'Timestamp relatif ke awal, atau copy [HH:MM:SS] dari transkrip.',
-      'reason 4-10 kata, bahasa sama dengan transkrip.',
-      'OUTPUT JSON SAJA, tanpa markdown/thinking: '
-          '{"clips":[{"start_time":"00:00:05.000","end_time":"00:01:10.000",'
-          '"hook_text":"Short title","score":85}]}',
-      'Sebarkan awal/tengah/akhir. Hindari overlap.',
-      'Transkrip:',
-      trimmed,
-    ].join('\n');
+    final prompt = buildClipSuggestPrompt(
+      transcript: fitted,
+      videoDuration: videoDuration,
+      promptMode: promptMode,
+      engine: engine,
+      clipDurationHint: clipDurationHint,
+      minClips: minClips,
+      maxClips: maxClips,
+      excludeRanges: excludeRanges,
+      customPrompt: customPrompt,
+    );
 
     Object? last;
     for (final effort in ['none', 'minimal']) {
@@ -69,9 +84,10 @@ class OpenRouterService {
           apiKey: apiKey,
           prompt: prompt,
           reasoningEffort: effort,
+          appTitle: 'Klippod',
         );
-        final hooks = ClipAiService.parseHooks(text, videoDuration);
-        if (hooks.isNotEmpty) return hooks.take(GetClipConfig.maxClips).toList();
+        final hooks = parseHookSegments(text, videoDuration);
+        if (hooks.isNotEmpty) return hooks;
         last = Exception('OpenRouter response kosong');
       } catch (e) {
         last = e;
@@ -85,6 +101,7 @@ class OpenRouterService {
     required String apiKey,
     required String prompt,
     required String reasoningEffort,
+    required String appTitle,
   }) async {
     Future<http.Response> post(bool includeReasoning) {
       final body = <String, dynamic>{
@@ -108,8 +125,8 @@ class OpenRouterService {
               'Content-Type': 'application/json',
               'Authorization': 'Bearer ${apiKey.trim()}',
               'HTTP-Referer':
-                  'https://github.com/jenovatech1/yt-downloader',
-              'X-Title': 'YT Downloader',
+                  'https://github.com/jenovatech1/klippod-releases',
+              'X-Title': appTitle,
             },
             body: jsonEncode(body),
           )
@@ -118,8 +135,7 @@ class OpenRouterService {
 
     var res = await post(true);
     if (res.statusCode == 400 || res.statusCode == 422) {
-      final detail = res.body.toLowerCase();
-      if (detail.contains('reason')) {
+      if (res.body.toLowerCase().contains('reason')) {
         res = await post(false);
       }
     }
@@ -151,3 +167,7 @@ class OpenRouterService {
     throw Exception('OpenRouter mengembalikan respons kosong');
   }
 }
+
+final openRouterServiceProvider = Provider<OpenRouterService>(
+  (ref) => OpenRouterService(),
+);

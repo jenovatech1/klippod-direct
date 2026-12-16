@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
-import '../models/clip_campaign.dart';
+import 'package:klippod/models/youtube_channel.dart';
 
 class ClipChannelService {
   ClipChannelService({YoutubeExplode? yt}) : _yt = yt ?? YoutubeExplode();
@@ -23,7 +23,8 @@ class ClipChannelService {
     try {
       final file = await _storeFile();
       if (!await file.exists()) return [];
-      final parsed = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final parsed =
+          jsonDecode(await file.readAsString()) as Map<String, dynamic>;
       final list = (parsed['channels'] as List?) ?? const [];
       return [
         for (final raw in list)
@@ -79,7 +80,9 @@ class ClipChannelService {
         id: _newId(),
         url: 'https://www.youtube.com/channel/${channel.id.value}/videos',
         title: channel.title,
-        handle: channel.url.contains('@') ? '@${channel.url.split('@').last}' : null,
+        handle: channel.url.contains('@')
+            ? '@${channel.url.split('@').last}'
+            : null,
         thumbnail: channel.logoUrl,
         channelId: channel.id.value,
         addedAt: DateTime.now().millisecondsSinceEpoch,
@@ -91,7 +94,8 @@ class ClipChannelService {
       id: _newId(),
       url: '${channel.url}/videos',
       title: channel.title,
-      handle: channel.url.contains('@') ? '@${channel.url.split('@').last}' : null,
+      handle:
+          channel.url.contains('@') ? '@${channel.url.split('@').last}' : null,
       thumbnail: channel.logoUrl,
       channelId: channel.id.value,
       addedAt: DateTime.now().millisecondsSinceEpoch,
@@ -125,6 +129,34 @@ class ClipChannelService {
       if (out.length >= limit) break;
     }
     return out;
+  }
+
+  /// True jika input terlihat channel/@handle, bukan watch URL.
+  static bool looksLikeChannelInput(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return false;
+    if (RegExp(r'^@[\w.-]+$').hasMatch(t)) return true;
+    if (!t.contains('youtube') &&
+        !t.contains('youtu.be') &&
+        RegExp(r'^[\w.-]{2,32}$').hasMatch(t)) {
+      return true;
+    }
+    Uri? u;
+    try {
+      var href = t;
+      if (!href.startsWith('http') && href.contains('youtube')) {
+        href = 'https://$href';
+      }
+      u = Uri.parse(href);
+    } catch (_) {
+      return false;
+    }
+    final host = u.host.replaceFirst('www.', '').toLowerCase();
+    if (!host.contains('youtube.com')) return false;
+    if (u.path == '/watch' || u.path.startsWith('/shorts/')) return false;
+    return RegExp(
+      r'^/(@[\w.-]+|channel/[\w-]+|c/[\w.-]+|user/[\w.-]+)',
+    ).hasMatch(u.path);
   }
 
   String _newId() =>
@@ -171,7 +203,10 @@ class ClipChannelService {
       r'^/(@[\w.-]+|channel/[\w-]+|c/[\w.-]+|user/[\w.-]+)',
     ).firstMatch(u.path);
     if (ch != null) {
-      return _ParsedInput('https://www.youtube.com${ch.group(0)}/videos', false);
+      return _ParsedInput(
+        'https://www.youtube.com${ch.group(0)}/videos',
+        false,
+      );
     }
     return null;
   }

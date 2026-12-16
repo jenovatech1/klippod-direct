@@ -1,0 +1,11 @@
+# Build artifacts for this plugin — never commit
+.cxx/
+.gradle/
+build/
+**/CMakeFiles/
+**/CMakeCache.txt
+**/.ninja_deps
+**/.ninja_log
+**/*.o
+**/*.so
+**/*.a

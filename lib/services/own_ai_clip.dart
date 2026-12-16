@@ -1,29 +1,12 @@
-import '../config/get_clip_config.dart';
-import '../models/clip_transcript.dart';
-import 'clip_ai_service.dart';
-
-class OwnAiClipSuggestion {
-  const OwnAiClipSuggestion({
-    required this.startTime,
-    required this.endTime,
-    required this.hookText,
-    this.score = 70,
-    this.keywords = const [],
-  });
-
-  final String startTime;
-  final String endTime;
-  final String hookText;
-  final double score;
-  final List<String> keywords;
-}
+import '../models/clip_models.dart';
+import 'groq_service.dart';
 
 class OwnAiParseResult {
   const OwnAiParseResult.ok(this.clips) : error = null, ok = true;
   const OwnAiParseResult.err(this.error) : clips = const [], ok = false;
 
   final bool ok;
-  final List<OwnAiClipSuggestion> clips;
+  final List<ClipSegment> clips;
   final String? error;
 }
 
@@ -36,13 +19,13 @@ String secondsToTimestamp(double sec) {
   return '${p(h)}:${p(m)}:$rest';
 }
 
-String formatTimedTranscript(List<ClipTranscriptCue> segments) {
+String formatTimedTranscriptFromCues(List<SubtitleCue> segments) {
   final buf = StringBuffer();
   for (final seg in segments) {
     if (seg.text.trim().isEmpty) continue;
     buf.writeln(
-      '[${secondsToTimestamp(seg.startSec)}-${secondsToTimestamp(seg.endSec)}] '
-      '${seg.text.trim()}',
+      '[${secondsToTimestamp(seg.start.inMilliseconds / 1000)}-'
+      '${secondsToTimestamp(seg.end.inMilliseconds / 1000)}] ${seg.text.trim()}',
     );
   }
   return buf.toString().trim();
@@ -64,14 +47,14 @@ String buildOwnAiExportFile({
   String? extraPrompt,
   String? videoTitle,
   int? durationSeconds,
+  String durationHint = '60–120 detik',
 }) {
   final extra = extraPrompt?.trim() ?? '';
   final durationMin = durationSeconds != null && durationSeconds > 0
       ? 'Video duration is about ${(durationSeconds / 60).round()} minutes.'
       : 'Video duration is unknown.';
-  final titleLine = videoTitle?.trim().isNotEmpty == true
-      ? 'Video: ${videoTitle!.trim()}\n'
-      : '';
+  final titleLine =
+      videoTitle?.trim().isNotEmpty == true ? 'Video: ${videoTitle!.trim()}\n' : '';
 
   return '''KLIPPOD IMPORT TASK — MACHINE OUTPUT ONLY
 ==========================================
@@ -88,26 +71,15 @@ Your ENTIRE reply must be exactly one JSON object.
 - No intro, no outro, no "here are the clips"
 
 CLIP RULES
-- Each clip MUST be ${GetClipConfig.minClipSec}–${GetClipConfig.maxClipSec} seconds.
-- Return up to ${GetClipConfig.maxClips} clips if there are enough strong moments.
+- Each clip MUST be $durationHint.
+- ${clipCountRange ?? 'Return 8–15 clips if there are enough strong moments.'}
 - Copy start_time and end_time from transcript timestamps. Do not invent times.
 - Use HH:MM:SS.mmm (example 00:10:50.000).
-- hook_text: 4–10 words, punchy. This becomes the visible clip title.
+- hook_text: 4–10 words, SAME language as the transcript, punchy.
 - score: 1–100, highest first (not chronological).
 - No overlapping clips. Spread across the video.
 - keywords: 1–4 short words.
 ${extra.isNotEmpty ? '- Extra constraint: $extra' : ''}
-
-LANGUAGE RULE — MANDATORY
-- Detect the dominant SPOKEN language from TRANSCRIPT only. Ignore the video title.
-- Write hook_text and keywords in that same language.
-- Indonesian transcript → Indonesian titles. English transcript → English titles.
-- If mixed, use the language spoken in the selected clip; if still unclear, use the
-  dominant language across the transcript.
-- Never translate Indonesian speech into English.
-
-REQUIRED JSON SHAPE
-{"clips":[{"start_time":"00:00:05.000","end_time":"00:01:10.000","hook_text":"Judul sesuai bahasa ucapan","score":92,"keywords":["kata"]}]}
 
 TRANSCRIPT [HH:MM:SS.mmm-HH:MM:SS.mmm]
 --------------------------------------
@@ -118,25 +90,13 @@ NOW OUTPUT THE JSON OBJECT. START WITH { AND STOP AFTER THE MATCHING }.
 ''';
 }
 
-OwnAiParseResult parseOwnAiClipPaste(String text) {
+OwnAiParseResult parseOwnAiClipPaste(String text, Duration videoDuration) {
   final raw = text.trim();
   if (raw.isEmpty) {
     return const OwnAiParseResult.err('Paste dulu balasan dari AI kamu.');
   }
-
-  final hooks = ClipAiService.parseHooks(raw, const Duration(hours: 10));
-  if (hooks.isNotEmpty) {
-    return OwnAiParseResult.ok([
-      for (final h in hooks)
-        OwnAiClipSuggestion(
-          startTime: secondsToTimestamp(h.startSec),
-          endTime: secondsToTimestamp(h.endSec),
-          hookText: h.reason ?? 'Clip',
-          score: h.score ?? 70,
-        ),
-    ]);
-  }
-
+  final clips = parseHookSegments(raw, videoDuration);
+  if (clips.isNotEmpty) return OwnAiParseResult.ok(clips);
   return const OwnAiParseResult.err(
     'JSON tidak ketemu. Di chat AI ketik: "balas JSON saja", '
     'atau copy perintah JSON dari file export.',

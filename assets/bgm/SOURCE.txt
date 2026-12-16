@@ -1,0 +1,19 @@
+﻿SOURCE — Klippod bundled BGM
+============================
+Tracks:
+- soft_pulse.wav
+- warm_loop.wav
+- focus_bed.wav
+- bright_hook.wav
+- calm_space.wav
+
+Current status: procedurally generated mono PCM WAV pads (24 kHz),
+created as placeholders so the in-app \"Pustaka\" picker works offline.
+
+Preferred replacements (CC0 / public domain):
+- FreePD (https://freepd.com/)
+- OpenGameArt music (CC0 tagged)
+- Pixabay Music (check Pixabay Content License)
+
+When replacing: keep filenames or update lib/services/bgm_library.dart
+and document title/artist/license URL here.

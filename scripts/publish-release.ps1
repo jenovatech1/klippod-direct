@@ -1,5 +1,5 @@
-# Build APK lalu unggah ke GitHub Releases (in-app update).
-# Pemakaian:  .\scripts\publish-release.ps1
+# Build APK KlipPod Direct lalu unggah ke repo update KHUSUS Direct.
+# JANGAN publish ke jenovatech1/yt-downloader.
 param(
     [string]$Notes = ""
 )
@@ -8,6 +8,9 @@ $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 Set-Location $Root
 
+$ReleaseRepo = "jenovatech1/klippod-direct-releases"
+$PackageId = "com.jenovatech.klippod.direct"
+
 $pubspec = Get-Content -Raw "pubspec.yaml"
 if ($pubspec -notmatch '(?m)^version:\s*([0-9.]+)\+(\d+)') {
     throw "version: x.y.z+build tidak ditemukan di pubspec.yaml"
@@ -15,9 +18,9 @@ if ($pubspec -notmatch '(?m)^version:\s*([0-9.]+)\+(\d+)') {
 $versionName = $Matches[1]
 $versionCode = $Matches[2]
 $tag = "v$versionName-$versionCode"
-$apkName = "yt-downloader.apk"
+$apkName = "klippod-direct.apk"
 
-Write-Host "Building $tag ..."
+Write-Host "Building $tag for $ReleaseRepo ..."
 flutter pub get
 flutter build apk --release
 
@@ -25,32 +28,37 @@ $src = Join-Path $Root "build\app\outputs\flutter-apk\app-release.apk"
 if (-not (Test-Path $src)) { throw "APK tidak ketemu: $src" }
 Copy-Item $src $apkName -Force
 
-$remote = gh repo view --json nameWithOwner -q .nameWithOwner
-$url = "https://github.com/$remote/releases/download/$tag/$apkName"
-$notesText = if ($Notes) { $Notes } else { "YT Downloader $versionName" }
+$url = "https://github.com/$ReleaseRepo/releases/download/$tag/$apkName"
+$notesText = if ($Notes) { $Notes } else { "KlipPod Direct $versionName" }
 
-$latest = @{
+$latestObj = [ordered]@{
+    package     = $PackageId
     version     = $versionName
     versionCode = [int]$versionCode
     notes       = $notesText
     apk         = $apkName
     url         = $url
-} | ConvertTo-Json
+}
+$latest = $latestObj | ConvertTo-Json
 [System.IO.File]::WriteAllText(
     (Join-Path $Root "latest.json"),
     $latest,
     [System.Text.UTF8Encoding]::new($false)
 )
 
-$exists = $true
-gh release view $tag 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) { $exists = $false }
+$exists = $false
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
+gh release view $tag --repo $ReleaseRepo 2>$null | Out-Null
+if ($LASTEXITCODE -eq 0) { $exists = $true }
+$ErrorActionPreference = $prevEap
 
 if ($exists) {
-    Write-Host "Release $tag sudah ada — upload ulang asset"
-    gh release upload $tag $apkName latest.json --clobber
+    Write-Host "Release $tag already exists - reupload assets"
+    gh release upload $tag $apkName latest.json --repo $ReleaseRepo --clobber
 } else {
-    gh release create $tag $apkName latest.json --title "YT Downloader v$versionName" --notes $notesText --latest
+    gh release create $tag $apkName latest.json --repo $ReleaseRepo --title "KlipPod Direct v$versionName" --notes $notesText --latest
 }
 
-Write-Host "Selesai: https://github.com/$remote/releases/tag/$tag"
+Write-Host "Done: https://github.com/$ReleaseRepo/releases/tag/$tag"
+Write-Host "YT Downloader was NOT updated."
