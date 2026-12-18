@@ -1,4 +1,5 @@
 import 'depth_template.dart';
+import 'depth_moments.dart';
 import 'portrait.dart' show studioTemp;
 import 'dart:async';
 import 'dart:convert';
@@ -4666,7 +4667,16 @@ class VideoPipeline {
         : introVideoInputIndex + 1;
     final introPadSec = introBake?.durationSec ?? 0.0;
     final totalOutputSec = durationSeconds + introPadSec;
-    final depth=depthAsset==null?null:DepthPass(nextInput+(watermarkRaw!=null?1:0)+(introBake!=null?2:0),dims.width,dims.height,depthAsset);
+    final depthMoments = depthAsset == null ? const <DepthMoment>[] : planDepthMoments(
+      subtitleCues ?? const [], duration, keywords: emphasisKeywords ?? const [],
+      avoidIntro: titleCardOverlay?.enabled == true && introBake == null
+          ? (titleCardOverlay?.textEnd ?? startDuration + const Duration(milliseconds:2200)) - startDuration
+          : Duration.zero,
+    );
+    final depth = depthAsset == null || depthMoments.isEmpty ? null : DepthPass(
+      nextInput + (watermarkRaw != null ? 1 : 0) + (introBake != null ? 2 : 0),
+      dims.width, dims.height, depthAsset, depthMoments,
+    );
     Directory? depthDir;
     List<String> depthInputs=const [];
 
@@ -5027,8 +5037,7 @@ class VideoPipeline {
     try {
       if(depth!=null){
         depthDir=await studioTemp();
-        final headline=[segment.caption,titleCardOverlay?.text,if(subtitleCues?.isNotEmpty==true)subtitleCues!.take(3).map((c)=>c.text).join(' ')].whereType<String>().firstWhere((v)=>v.trim().isNotEmpty,orElse:()=>'');
-        depthInputs=await depth.prepare(depthDir,['-ss',_formatSeconds(startDuration),'-t',durationSeconds.toStringAsFixed(3),'-i',source.path],headline,(label)=>onProgress?.call(.01,label));
+        depthInputs=await depth.prepare(depthDir,['-ss',_formatSeconds(startDuration),'-t',durationSeconds.toStringAsFixed(3),'-i',source.path],(label)=>onProgress?.call(.01,label));
         if(_cancelRequested)throw Exception('Render dibatalkan.');
       }
       Object? lastError;

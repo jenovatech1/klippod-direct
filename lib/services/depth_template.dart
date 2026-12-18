@@ -1,73 +1,123 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'depth_moments.dart';
 import 'portrait.dart';
 
-String depthHeadline(String text, String asset) {
-  final words = text
-      .toUpperCase()
-      .replaceAll(RegExp(r'[^\p{L}\p{N} ]', unicode: true), ' ')
-      .split(RegExp(r'\s+'))
-      .where((w) => w.length >= 3)
-      .take(2)
-      .toList();
-  if (words.isEmpty) return asset == 'grid' ? 'ON AIR' : 'SPOTLIGHT';
-  return words.join(' ').length <= 12 ? words.join(' ') : words.first;
-}
-
-Future<void> depthTitle(File file, String asset, String title) async {
-  final word = depthHeadline(title, asset);
-  await paintPng(file, 540, 220, (c, r) {
+Future<void> depthTitle(File file, String asset, String word) async {
+  await paintPng(file, 540, 222, (c, r) {
+    if (word.isEmpty) return;
+    final cobalt = asset == 'cobalt', solar = asset == 'solar';
+    if (cobalt) {
+      c.translate(0, 18);
+      c.rotate(-.065);
+    }
+    final accent = Paint()
+      ..color = solar ? const Color(0xffffd37d) : const Color(0xffc7ff46);
+    if (cobalt) {
+      c.drawRRect(
+        RRect.fromRectAndRadius(
+          const Rect.fromLTWH(17, 34, 506, 149),
+          const Radius.circular(10),
+        ),
+        accent,
+      );
+    } else if (!solar) {
+      c.drawRect(const Rect.fromLTWH(24, 187, 492, 5), accent);
+      for (int i = 0; i < 8; i++) {
+        c.drawRect(Rect.fromLTWH(24 + i * 10, 23, 5, 15), accent);
+      }
+    } else {
+      c.drawCircle(const Offset(270, 31), 6, accent);
+      c.drawRect(const Rect.fromLTWH(120, 30, 126, 2), accent);
+      c.drawRect(const Rect.fromLTWH(294, 30, 126, 2), accent);
+    }
     final text = TextPainter(
       textDirection: TextDirection.ltr,
       maxLines: 1,
       text: TextSpan(
         text: word,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 120,
           fontWeight: FontWeight.w900,
-          letterSpacing: -4,
+          letterSpacing: -3,
           height: 1,
-          color: Color(0xfffffbed),
+          color: cobalt
+              ? const Color(0xff101857)
+              : solar
+              ? const Color(0xffffe8b8)
+              : const Color(0xfffcfff1),
+          shadows: cobalt
+              ? null
+              : const [
+                  Shadow(
+                    blurRadius: 10,
+                    offset: Offset(0, 4),
+                    color: Colors.black54,
+                  ),
+                ],
         ),
       ),
     )..layout();
-    final scale = (500 / text.width).clamp(.01, 1.8);
-    c.save();
-    c.translate((540 - text.width * scale) / 2, 48);
-    c.scale(scale, 1.16);
+    final scale = ((cobalt ? 480 : 496) / text.width).clamp(.01, 1.7);
+    c.translate((540 - text.width * scale) / 2, 37);
+    c.scale(scale, 1.14);
     text.paint(c, Offset.zero);
-    c.restore();
     text.dispose();
-    if (asset == 'grid') {
-      final ink = Paint()..color = const Color(0xffc7ff46);
-      c.drawRect(const Rect.fromLTWH(24, 190, 492, 4), ink);
-      for (int i = 0; i < 8; i++) {
-        c.drawRect(Rect.fromLTWH(24 + i * 10, 24, 5, 15), ink);
-      }
-    }
   });
 }
 
 class DepthPass {
   final int input, w, h;
   final String asset;
+  final List<DepthMoment> moments;
   late String maskGraph;
-  DepthPass(this.input, this.w, this.h, this.asset);
+  DepthPass(this.input, this.w, this.h, this.asset, this.moments);
+
+  // Keep only the selected frames for segmentation. Restore their timestamps
+  // when reading the packed mask so inference doesn't run between accents.
   String append(List<String> parts, String current) {
-    maskGraph = [...parts, '${current}fps=12,scale=192:192[small]'].join(';');
+    final enable = moments
+        .map((m) => 'gte(t,${m.start})*lt(t,${m.end})')
+        .join('+');
+    final select = <String>['eq(n,0)'];
+    final gaps = <String>['N'];
+    var prior = 0, count = 1;
+    for (final m in moments) {
+      final from = m.first > 1 ? m.first - 1 : 1;
+      select.add('between(n,$from,${m.last})');
+      final gap = from - prior - 1;
+      if (gap > 0) gaps.add('gte(N,$count)*$gap');
+      count += m.last - from + 1;
+      prior = m.last;
+    }
+    maskGraph = [
+      ...parts,
+      "${current}fps=12,select='${select.join('+')}',setpts=N/(12*TB),scale=192:192[small]",
+    ].join(';');
+    final switching = <String>['0'];
+    for (int i = 1; i < moments.length; i++) {
+      switching.add(
+        'gte(N,$i)*${moments[i].first - (i == 1 ? 0 : moments[i - 1].first)}',
+      );
+    }
+    final local = moments
+        .map((m) => 'gte(t,${m.start})*lt(t,${m.end})*(t-${m.start})')
+        .join('+');
+    final ease = 'pow(max(0,1-($local)/0.19),3)';
+    final typeMotion = asset == 'cobalt'
+        ? "x='-w*$ease':y='H*0.02'"
+        : "x=0:y='H*0.018-h*$ease'";
     parts.addAll([
-      '[$input:v]scale=$w:$h:flags=bilinear,format=gray[dmask]',
-      '${current}format=rgba[dsrc]',
-      '[dsrc][dmask]alphamerge,split[dperson][dclock]',
-      '[${input + 1}:v]scale=$w:$h,setsar=1,format=rgba[dplate]',
-      '[dclock][dplate]overlay=shortest=1:format=auto[dbase]',
-      if (asset != 'solar') ...[
-        '[${input + 2}:v]scale=$w:-2,format=rgba[dtype]',
-        "[dbase][dtype]overlay=x=0:y='H*(0.015+0.009*sin(PI*t/3))-h*pow(max(0,1-t/0.45),3)':format=auto[dtitled]",
-      ],
-      (asset == 'solar' ? '[dbase]' : '[dtitled]') +
-          "[dperson]overlay=y=${asset == 'solar' ? '0' : 'H*0.13'}:format=auto,format=yuv420p[depth]",
+      "[$input:v]setpts='${gaps.join('+')}',scale=$w:$h:flags=bilinear,format=gray[dmask]",
+      '${current}split[doriginal][dsrc]',
+      '[dsrc]format=rgba[dcolor]',
+      '[dcolor][dmask]alphamerge[dperson]',
+      '[${input + 1}:v]scale=$w:$h,setsar=1,format=yuv420p[dplate]',
+      "[doriginal][dplate]overlay=shortest=1:enable='$enable'[dbase]",
+      "[${input + 2}:v]settb=1/12,setpts='${switching.join('+')}',scale=$w:-2,format=rgba[dtype]",
+      "[dbase][dtype]overlay=$typeMotion:enable='$enable'[dtitled]",
+      "[dtitled][dperson]overlay=y=${asset == 'solar' ? 'H*0.105' : 'H*0.13'}:enable='$enable',format=yuv420p[depth]",
     ]);
     return '[depth]';
   }
@@ -75,11 +125,10 @@ class DepthPass {
   Future<List<String>> prepare(
     Directory dir,
     List<String> source,
-    String title,
     void Function(String) status,
   ) async {
     final rgb = File('${dir.path}/frames.rgb');
-    status('Membaca siluet…');
+    status('Menyiapkan ${moments.length} sorotan…');
     await ff([
       ...source,
       '-an',
@@ -101,8 +150,13 @@ class DepthPass {
     await plate.writeAsBytes(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );
-    final png = File('${dir.path}/heading.png');
-    if (asset != 'solar') await depthTitle(png, asset, title);
+    for (var i = 0; i < moments.length; i++) {
+      await depthTitle(
+        File('${dir.path}/title${i.toString().padLeft(2, '0')}.png'),
+        asset,
+        moments[i].label,
+      );
+    }
     return [
       '-f',
       'rawvideo',
@@ -118,7 +172,12 @@ class DepthPass {
       '-1',
       '-i',
       plate.path,
-      if (asset != 'solar') ...['-i', png.path],
+      '-framerate',
+      '12',
+      '-start_number',
+      '0',
+      '-i',
+      '${dir.path}/title%02d.png',
     ];
   }
 }

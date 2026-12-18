@@ -12,6 +12,9 @@ import 'package:klippod/ui/design/klippod_ui.dart';
 import 'package:klippod/config/product_flavor.dart';
 import 'package:klippod/utils/api_key_link.dart';
 
+const communityChatUrl =
+    'https://wa.me/6285190890556?text=Halo%2C%20mau%20join%20group%20komunitas%20Klippod';
+
 const _tutorialId = 'HteWVEbzft4';
 const _androidTutorialUrl = 'https://www.youtube.com/watch?v=$_tutorialId';
 
@@ -118,52 +121,7 @@ class HomeLandingPage extends StatelessWidget {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-              child: Material(
-                color: AppTheme.accentSoft,
-                shape: RoundedRectangleBorder(
-                  borderRadius: KlippodUi.borderMd,
-                  side: BorderSide(
-                    color: AppTheme.accentStrong.withValues(alpha: .32),
-                  ),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  onTap: () => openApiKeyLink(context, _androidTutorialUrl),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 2,
-                  ),
-                  horizontalTitleGap: 12,
-                  leading: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
-                      'assets/tutorial/$_tutorialId.jpg',
-                      width: 88,
-                      height: 49.5,
-                      fit: BoxFit.cover,
-                      excludeFromSemantics: true,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.play_circle_fill_rounded,
-                        size: 40,
-                        color: AppTheme.accentStrong,
-                      ),
-                    ),
-                  ),
-                  title: Text(
-                    'Panduan Klippod',
-                    style: Theme.of(context).textTheme.titleSmall,
-                  ),
-                  subtitle: Text(
-                    'Tonton di YouTube',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  trailing: const Icon(
-                    Icons.open_in_new_rounded,
-                    size: 18,
-                    color: AppTheme.success,
-                  ),
-                ),
-              ),
+              child: const TutorialCommunityRow(),
             ),
           ),
           SliverToBoxAdapter(
@@ -533,6 +491,139 @@ class _ProjectThumbnailState extends State<_ProjectThumbnail> {
           color: Colors.white.withValues(alpha: 0.2),
         ),
       ),
+    );
+  }
+}
+
+class TutorialCommunityRow extends StatelessWidget {
+  const TutorialCommunityRow({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final border = RoundedRectangleBorder(
+      borderRadius: KlippodUi.borderMd,
+      side: BorderSide(color: AppTheme.accentStrong.withValues(alpha: .32)),
+    );
+    return LayoutBuilder(
+      builder: (context, c) {
+        final narrow = c.maxWidth < 350;
+        final width = narrow ? 64.0 : 88.0;
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                flex: 10,
+                child: Material(
+                  color: AppTheme.accentSoft,
+                  shape: border,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => openApiKeyLink(context, _androidTutorialUrl),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: Image.asset(
+                              'assets/tutorial/$_tutorialId.jpg',
+                              width: width,
+                              height: width * 9 / 16,
+                              fit: BoxFit.cover,
+                              excludeFromSemantics: true,
+                              errorBuilder: (_, _, _) => const Icon(
+                                Icons.play_circle_fill_rounded,
+                                size: 36,
+                                color: AppTheme.accentStrong,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Panduan Klippod',
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                Text(
+                                  'Tonton di YouTube',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!narrow)
+                            const Icon(
+                              Icons.open_in_new_rounded,
+                              size: 16,
+                              color: AppTheme.success,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: Material(
+                  shape: border,
+                  color: const Color(0xff123b30),
+                  clipBehavior: Clip.antiAlias,
+                  child: Tooltip(
+                    message: 'Gabung komunitas Klippod di WhatsApp',
+                    child: InkWell(
+                      onTap: () => openApiKeyLink(context, communityChatUrl),
+                      child: const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Icon(
+                                Icons.chat_bubble_outline_rounded,
+                                color: Color(0xff57ed96),
+                                size: 27,
+                              ),
+                              Padding(
+                                padding: EdgeInsets.only(bottom: 3),
+                                child: Icon(
+                                  Icons.phone_rounded,
+                                  size: 14,
+                                  color: Color(0xff57ed96),
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 3),
+                          FittedBox(
+                            child: Text(
+                              'Grup WA',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xff93f7bc),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

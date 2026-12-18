@@ -24,6 +24,7 @@ Future<ClipLayoutTemplate?> showLayoutTemplatePickerSheet({
   required BuildContext context,
   required File videoFile,
   List<File> otherClips = const [],
+  List<List<SubtitleCue>> examples = const [],
   required VideoSourceInfo? sourceInfo,
   required ClipLayoutTemplate selected,
 }) {
@@ -34,7 +35,7 @@ Future<ClipLayoutTemplate?> showLayoutTemplatePickerSheet({
     builder: (_) => _LayoutTemplatePickerSheet(
       files: [videoFile, ...otherClips],
       sourceInfo: sourceInfo,
-      initial: selected,
+      initial: selected, examples:examples,
     ),
   );
 }
@@ -43,11 +44,12 @@ class _LayoutTemplatePickerSheet extends StatefulWidget {
   final List<File> files;
   final VideoSourceInfo? sourceInfo;
   final ClipLayoutTemplate initial;
+  final List<List<SubtitleCue>> examples;
 
   const _LayoutTemplatePickerSheet({
     required this.files,
     required this.sourceInfo,
-    required this.initial,
+    required this.initial,required this.examples,
   });
 
   @override
@@ -288,7 +290,7 @@ class _LayoutTemplatePickerSheetState
                           color: Colors.black,
                           child: _ready && _controller != null
                               ? _selected.depthAsset!=null
-                              ? DepthPreview(key:ValueKey((_clip,_selected)),asset:_selected.depthAsset!,source:widget.files[_clip],position:_loopStart)
+                              ? DepthPreview(key:ValueKey((_clip,_selected)),asset:_selected.depthAsset!,source:widget.files[_clip],position:_loopStart,cues:_clip<widget.examples.length?widget.examples[_clip]:const [])
                               : _TemplateLivePreview(
                                   controller: _controller!,
                                   layout: _spec.layout,

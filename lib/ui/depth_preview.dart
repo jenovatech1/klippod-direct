@@ -1,3 +1,5 @@
+import '../models/clip_models.dart';
+import '../services/depth_moments.dart';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -9,21 +11,31 @@ class DepthPreview extends StatefulWidget {
   final String asset;
   final File source;
   final Duration position;
+  final List<SubtitleCue> cues;
   const DepthPreview({
     super.key,
     required this.asset,
     required this.source,
     required this.position,
+    this.cues = const [],
   });
   @override
   State<DepthPreview> createState() => _DepthPreview();
 }
 
-class _DepthPreview extends State<DepthPreview> {
+class _DepthPreview extends State<DepthPreview>
+    with SingleTickerProviderStateMixin {
+  late final cycle = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 7200),
+  );
+  Uint8List? original;
+  final titles = <Uint8List>[];
+  bool sample = true;
   late final bg = VideoPlayerController.asset(
     'assets/html_motion/${widget.asset}.mp4',
   );
-  Uint8List? person, title;
+  Uint8List? person;
   bool failed = false;
   @override
   void initState() {
@@ -85,9 +97,18 @@ class _DepthPreview extends State<DepthPreview> {
         cut.path,
       ]);
       person = await cut.readAsBytes();
-      if (widget.asset != 'solar') {
-        await depthTitle(heading, widget.asset, 'SUARA KITA');
-        title = await heading.readAsBytes();
+      original = await frame.readAsBytes();
+      final cues = widget.cues.take(120).toList();
+      final words = cues.isEmpty
+          ? <String>[]
+          : planDepthMoments(
+              cues,
+              cues.last.end,
+            ).map((m) => m.label).where((s) => s.isNotEmpty).take(2).toList();
+      sample = words.isEmpty;
+      for (final word in sample ? ['OMZET', '50%'] : words) {
+        await depthTitle(heading, widget.asset, word);
+        titles.add(await heading.readAsBytes());
       }
       if (!mounted) return;
       await bg.initialize();
@@ -95,6 +116,7 @@ class _DepthPreview extends State<DepthPreview> {
       await bg.setVolume(0);
       await bg.setLooping(true);
       await bg.play();
+      if (mounted) cycle.repeat();
     } catch (_) {
       failed = true;
     } finally {
@@ -105,6 +127,7 @@ class _DepthPreview extends State<DepthPreview> {
 
   @override
   void dispose() {
+    cycle.dispose();
     bg.dispose();
     super.dispose();
   }
@@ -123,35 +146,64 @@ class _DepthPreview extends State<DepthPreview> {
       );
     if (person == null || !bg.value.isInitialized)
       return const Center(child: CircularProgressIndicator());
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        VideoPlayer(bg),
-        if (title != null)
-          FractionallySizedBox(
-            heightFactor: .23,
-            alignment: const Alignment(0, -.96),
-            child: Image.memory(title!, fit: BoxFit.fill),
-          ),
-        FractionalTranslation(
-          translation: Offset(0, widget.asset == 'solar' ? 0 : .13),
-          child: Image.memory(person!, fit: BoxFit.fill),
-        ),
-        const Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: EdgeInsets.only(bottom: 8),
-            child: Text(
-              'Contoh · 1 frame',
-              style: TextStyle(
-                fontSize: 10,
-                color: Colors.white,
-                backgroundColor: Colors.black54,
+    return AnimatedBuilder(
+      animation: cycle,
+      builder: (context, _) {
+        final t = cycle.value * 2;
+        final phase = t % 1;
+        final active = phase > .22 && phase < .64;
+        final eased = Curves.easeOutCubic.transform(
+          ((phase - .22) / .06).clamp(0.0, 1.0),
+        );
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (!active) Image.memory(original!, fit: BoxFit.fill),
+              if (active) ...[
+                VideoPlayer(bg),
+                FractionallySizedBox(
+                  heightFactor: .23,
+                  alignment: const Alignment(0, -.96),
+                  child: FractionalTranslation(
+                    translation: widget.asset == 'cobalt'
+                        ? Offset(eased - 1, 0)
+                        : Offset(0, eased - 1),
+                    child: Image.memory(
+                      titles[t.floor() % titles.length],
+                      fit: BoxFit.fill,
+                      gaplessPlayback: true,
+                    ),
+                  ),
+                ),
+                FractionalTranslation(
+                  translation: Offset(
+                    0,
+                    widget.asset == 'solar' ? 0.105 : 0.13,
+                  ),
+                  child: Image.memory(person!, fit: BoxFit.fill),
+                ),
+              ],
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Text(
+                    sample
+                        ? 'Simulasi · contoh subtitle'
+                        : 'Simulasi · kata dari subtitle',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      color: Colors.white,
+                      backgroundColor: Colors.black54,
+                    ),
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

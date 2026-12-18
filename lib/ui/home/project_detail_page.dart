@@ -403,6 +403,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final picked = await showLayoutTemplatePickerSheet(
       context: context,
       videoFile: File(path),
+      examples:[state.processWindowTranscript?.cues ?? state.transcriptCache.values.expand((t)=>t.cues).toList()],
       sourceInfo: state.sourceInfo,
       selected: state.layoutTemplate,
     );

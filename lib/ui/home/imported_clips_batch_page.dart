@@ -136,6 +136,7 @@ class _ImportedClipsBatchPageState
       context: context,
       videoFile: File(clips.first.sourcePath!),
       otherClips: [for (final c in clips.skip(1)) File(c.sourcePath!)],
+      examples:[for(final c in clips)state.transcriptCache[c.index]?.cues??const []],
       sourceInfo: state.sourceInfo,
       selected: state.layoutTemplate,
     );
