@@ -68,6 +68,7 @@ class GroqService {
 
   static String normalizeClipModelId(String? modelId) {
     final id = (modelId ?? '').trim();
+    if (id=='cf-gemma')return id;
     if (id == 'qwen/qwen3.6-27b') return 'qwen/qwen3.8-27b';
     if (id.isEmpty || deprecatedClipModels.contains(id)) {
       return defaultClipPlanningModel;

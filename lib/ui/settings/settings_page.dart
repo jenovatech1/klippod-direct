@@ -1,3 +1,4 @@
+import 'creator_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -413,6 +414,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 8),
+                  const CreatorSettings(),
                   _ApiKeyCard(
                     title: 'OpenRouter API key',
                     subtitle: 'Opsional · alternatif untuk mencari momen.',
@@ -424,8 +426,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         openApiKeyLink(context, OpenRouterService.keysUrl),
                     onSave: _saveOpenrouter,
                   ),
-                  if (state.openrouterApiKey.isNotEmpty ||
-                      state.groqApiKey.isNotEmpty) ...[
+                  ...[
                     const SizedBox(height: 12),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
@@ -443,7 +444,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                         isDense: true,
                       ),
                       items: [
-                        for (final id in GroqService.clipModelFallbackChain)
+                        const DropdownMenuItem(value:'cf-gemma',child:Text('Gemma 4 · Cloudflare')),for (final id in GroqService.clipModelFallbackChain)
                           DropdownMenuItem(
                             value: id,
                             child: Text(

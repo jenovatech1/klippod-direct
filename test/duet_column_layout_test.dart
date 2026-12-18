@@ -21,6 +21,9 @@ void main() {
       [
         'none',
         'portraitClean',
+        'gridType',
+        'solarEcho',
+        'cobaltCut',
         'portraitBlur',
         'gamerLeft',
         'gamerRight',

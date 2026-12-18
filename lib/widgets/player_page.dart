@@ -1,3 +1,4 @@
+import '../ui/creator_page.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -132,6 +133,7 @@ class _PlayerPageState extends State<PlayerPage> {
                             ),
                           ),
                           const SizedBox(height: 10),
+                          Wrap(alignment:WrapAlignment.center,crossAxisAlignment:WrapCrossAlignment.center,spacing:10,children:[
                           IconButton.filled(
                             onPressed: () {
                               setState(() {
@@ -146,6 +148,14 @@ class _PlayerPageState extends State<PlayerPage> {
                                   : Icons.play_arrow,
                             ),
                           ),
+                          OutlinedButton.icon(icon:const Icon(Icons.person_outline),label:const Text('Hapus latar'),
+                          onPressed:()async{
+                            await controller.pause();
+                            if(!mounted)return;
+                            setState((){});
+                            await Navigator.of(this.context).push(MaterialPageRoute(builder:(_)=>CreatorPage(source:widget.path,title:widget.title,startWithBackground:true)));
+                          }),
+                          ]),
                         ],
                       ),
                     ),

@@ -1,3 +1,4 @@
+import '../creator_page.dart';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -82,8 +83,29 @@ class BrollEditorPanel extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
               child: Row(
                 children: [
-                  Text('B-roll', style: Theme.of(context).textTheme.titleSmall),
-                  const Spacer(),
+                  Expanded(
+                    child: Text(
+                      'B-roll',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Buat gambar AI · FLUX',
+                    icon: const Icon(Icons.auto_awesome),
+                    onPressed: () async {
+                      final f = await askArt(context, broll: true);
+                      if (f != null && context.mounted)
+                        onLocalPicked(
+                          PlatformFile(
+                            name: f.uri.pathSegments.last,
+                            size: f.lengthSync(),
+                            path: f.path,
+                          ),
+                        );
+                    },
+                  ),
                   TextButton.icon(
                     onPressed: _pickLocal,
                     icon: const Icon(

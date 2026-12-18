@@ -17,7 +17,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # Line produk baru (Direct APK) — jangan lanjutkan numbering YT Downloader 1.9.x.
-version: 2.0.11+211
+version: 2.0.14+214
 
 environment:
   sdk: ^3.8.1
@@ -97,6 +97,8 @@ flutter:
     - assets/tutorial/
     - assets/bgm/
     - assets/html_motion/grid.mp4
+    - assets/html_motion/solar.mp4
+    - assets/html_motion/cobalt.mp4
     - assets/privacy/privacy_policy.html
   fonts:
     - family: Inter

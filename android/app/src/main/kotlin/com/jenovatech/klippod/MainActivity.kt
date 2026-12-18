@@ -54,6 +54,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        PortraitChannel(this, MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "klippod/portrait"))
         val app = applicationContext
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.jenovatech.klippod/paths")
             .setMethodCallHandler { call, result ->

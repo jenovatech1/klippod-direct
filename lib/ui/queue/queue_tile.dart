@@ -1,3 +1,4 @@
+import '../creator_page.dart';
 import 'package:flutter/material.dart';
 import 'package:klippod/models/clip_models.dart';
 import 'package:klippod/theme/app_theme.dart';
@@ -37,8 +38,8 @@ class QueueTile extends StatelessWidget {
     final tone = hasError
         ? AppTheme.danger
         : isDone
-            ? AppTheme.success
-            : AppTheme.info;
+        ? AppTheme.success
+        : AppTheme.info;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -64,8 +65,8 @@ class QueueTile extends StatelessWidget {
                   isDone
                       ? Icons.task_alt
                       : hasError
-                          ? Icons.error_outline
-                          : Icons.motion_photos_on_outlined,
+                      ? Icons.error_outline
+                      : Icons.motion_photos_on_outlined,
                   color: tone,
                 ),
               ),
@@ -79,10 +80,7 @@ class QueueTile extends StatelessWidget {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 6),
-                    _StatusPill(
-                      label: _statusLabel(status),
-                      color: tone,
-                    ),
+                    _StatusPill(label: _statusLabel(status), color: tone),
                   ],
                 ),
               ),
@@ -114,9 +112,8 @@ class QueueTile extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: (hasError ? AppTheme.danger : AppTheme.accent).withValues(
-                  alpha: 0.1,
-                ),
+                color: (hasError ? AppTheme.danger : AppTheme.accent)
+                    .withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(16),
               ),
               child: Text(
@@ -145,6 +142,26 @@ class QueueTile extends StatelessWidget {
                     icon: const Icon(Icons.play_arrow),
                     label: const Text('Preview hasil'),
                   ),
+                if (isDone && (job.outputPath ?? '').isNotEmpty)
+                  for (final background in [true, false])
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => CreatorPage(
+                            startWithBackground: background,
+                            source: job.outputPath!,
+                            title: job.label,
+                          ),
+                        ),
+                      ),
+                      icon: Icon(
+                        background
+                            ? Icons.person_outline
+                            : Icons.photo_outlined,
+                      ),
+                      label: Text(background ? 'Hapus latar' : 'Thumbnail'),
+                    ),
                 if (isDone && onEdit != null)
                   OutlinedButton.icon(
                     onPressed: onEdit,

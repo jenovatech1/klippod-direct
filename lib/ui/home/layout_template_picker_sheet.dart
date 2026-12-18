@@ -1,3 +1,4 @@
+import '../depth_preview.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -286,7 +287,9 @@ class _LayoutTemplatePickerSheetState
                         child: ColoredBox(
                           color: Colors.black,
                           child: _ready && _controller != null
-                              ? _TemplateLivePreview(
+                              ? _selected.depthAsset!=null
+                              ? DepthPreview(key:ValueKey((_clip,_selected)),asset:_selected.depthAsset!,source:widget.files[_clip],position:_loopStart)
+                              : _TemplateLivePreview(
                                   controller: _controller!,
                                   layout: _spec.layout,
                                   ratio: _spec.ratio,
@@ -336,7 +339,9 @@ class _LayoutTemplatePickerSheetState
                       ),
                       child: Row(
                         children: [
-                          _MiniTemplateThumb(spec: spec, selected: selected),
+                          if(spec.id.depthAsset!=null)
+                            DepthBadge(asset:spec.id.depthAsset!)
+                          else _MiniTemplateThumb(spec: spec, selected: selected),
                           const SizedBox(width: 12),
                           Expanded(
                             child: Column(

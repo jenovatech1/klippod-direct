@@ -12,3 +12,5 @@
 # package:jni (used by gal) - keep JNI bridge classes
 -keep class com.github.dart_lang.jni.** { *; }
 -keep class com.github.dart_lang.jni_flutter.** { *; }
+
+-keep class ai.onnxruntime.** { *; }

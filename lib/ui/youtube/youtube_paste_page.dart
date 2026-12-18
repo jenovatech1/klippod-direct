@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import '../../services/direct_activity.dart';
 import '../settings/settings_page.dart';
@@ -68,6 +69,7 @@ class YoutubePastePage extends ConsumerStatefulWidget {
 class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   final _yt = YoutubeExplode();
   final _preview = GlobalKey<YoutubePreviewState>();
+  String? _moment;
   final _prompt = TextEditingController();
   List<Moment> _history = [];
   bool _cacheHit = false;
@@ -626,7 +628,38 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     final state = ref.read(clipFormProvider);
     final ai = ref.read(aiOrchestratorProvider);
     final prompt = _prompt.text.trim();
+    final model =
+        _moment ?? GroqService.normalizeClipModelId(state.selectedClipModel);
+    final agentic = model == 'agentic-yt';
+    if (agentic && state.geminiApiKey.isEmpty) {
+      _needsSetup = true;
+      throw const FormatException(
+        'Isi API key Gemini atau pilih pencari momen lain.',
+      );
+    }
+    if (model == 'cf-gemma' &&
+        ((await const FlutterSecureStorage().read(key: 'cfToken')) ?? '')
+            .isEmpty) {
+      _needsSetup = true;
+      throw const FormatException(
+        'Isi token Cloudflare atau pilih pencari momen lain.',
+      );
+    }
+    final cf = model == 'cf-gemma';
+    final one =
+        !agentic &&
+        (await const FlutterSecureStorage().read(key: 'transcribeOne')) ==
+            'true';
+    if (!mounted) return;
+    if (one && state.geminiApiKey.isEmpty) {
+      _needsSetup = true;
+      throw const FormatException(
+        'Isi API key Gemini atau nonaktifkan Gemini Transcribe 1.',
+      );
+    }
     final signature = YoutubeAnalysis.key([
+      model,
+      one,
       video.duration!.inMilliseconds,
       prompt,
       state.groqPromptMode.name,
@@ -641,7 +674,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       state.openrouterApiKey.isNotEmpty,
     ]);
     final cacheId =
-        '${video.id.value}.${state.sourceLanguage.name}.${video.duration!.inMilliseconds}';
+        '${video.id.value}.${state.sourceLanguage.name}.${video.duration!.inMilliseconds}' +
+        (one
+            ? '.one'
+            : agentic
+            ? '.agentic'
+            : '');
     final cached = await YoutubeAnalysis.read(cacheId, signature);
     if (!mounted) return;
     if (_transcriptKey != cacheId) {
@@ -653,16 +691,20 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       _showResults(cached.$2, prompt, true);
       return;
     }
-    if (prompt.isNotEmpty && !_hasProvider(state)) {
+    if (prompt.isNotEmpty && !cf && !_hasProvider(state)) {
       _needsSetup = true;
       throw const FormatException(
         'Tambahkan API key untuk mencari dengan arahan. Tanpa key, kosongkan arahan atau pilih Waktu sendiri.',
       );
     }
-    _transcript ??= await _readCaptions(video);
+    if (!agentic && !one) _transcript ??= await _readCaptions(video);
     if (!mounted) return;
-    if (_transcript == null && state.geminiApiKey.isEmpty) {
-      if (state.groqApiKey.isEmpty && !state.localWhisperReady) {
+    if (!agentic &&
+        _transcript == null &&
+        (one || cf || state.geminiApiKey.isEmpty)) {
+      if (state.geminiApiKey.isEmpty &&
+          state.groqApiKey.isEmpty &&
+          !state.localWhisperReady) {
         _needsSetup = true;
         throw const FormatException(
           'Subtitle YouTube tidak tersedia. Pilih waktu sendiri, atau atur Groq, Gemini, atau Whisper di Pengaturan.',
@@ -679,6 +721,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     final transcript = _transcript;
     final hooks = transcript == null
         ? await ai.gemini.suggestHooks(
+            special: model,
             customPrompt: prompt,
             transcript: '',
             videoDuration: video.duration!,
@@ -699,9 +742,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
             groqApiKey: state.groqApiKey,
             geminiApiKey: state.geminiApiKey,
             openrouterApiKey: state.openrouterApiKey,
-            groqModel: GroqService.normalizeClipModelId(
-              state.selectedClipModel,
-            ),
+            groqModel: model,
             promptMode: state.groqPromptMode,
             engine: state.autoClipEngine,
             clipDurationHint: state.aiClipDurationPreset.aiPromptHint,
@@ -1057,7 +1098,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   @override
   Widget build(BuildContext context) {
     final video = _video;
-    final hasProvider = ref.watch(clipFormProvider.select(_hasProvider));
+    final configured = ref.watch(clipFormProvider.select(_hasProvider));
+    final cf =
+        (_moment ??
+            ref.watch(clipFormProvider.select((s) => s.selectedClipModel))) ==
+        'cf-gemma';
+    final hasProvider = configured || cf;
     final dirty = _prompt.text.trim() != _lastPrompt;
     final manual = _manual && video != null
         ? parseManualRanges(_manualTimes.text, videoDuration: video.duration)
@@ -1155,6 +1201,35 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                     ),
                   )
                 else ...[
+                  if (hasProvider)
+                    DropdownButtonFormField<String>(
+                      initialValue: _moment ?? 'default',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Pencari momen',
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: 'default',
+                          child: Text('Ikuti pengaturan'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'agentic-yt',
+                          child: Text('Gemini Agentic · video publik'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'cf-gemma',
+                          child: Text('Gemma 4 · Cloudflare'),
+                        ),
+                      ],
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(() {
+                              _moment = v == 'default' ? null : v;
+                              _lastPrompt = '\u0000';
+                            }),
+                    ),
+                  if (hasProvider) const SizedBox(height: 12),
                   TextField(
                     controller: _prompt,
                     minLines: 1,

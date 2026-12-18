@@ -4869,6 +4869,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         await recovery.phase('Merender klip video');
         final (outputFile, renderNote) = await _withRenderAbort(
           pipeline.renderClip(
+            depthAsset: renderTemplate.depthAsset,
             source: sourceForRender,
             secondarySource: state.secondaryLocalPath == null
                 ? null

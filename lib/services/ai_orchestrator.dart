@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +43,17 @@ class AiOrchestrator {
     void Function(double progress, String label, String provider)? onProgress,
     void Function(String message)? onFallbackToLocal,
   }) async {
+    if ((await const FlutterSecureStorage().read(key: 'transcribeOne')) ==
+        'true') {
+      if (geminiApiKey.trim().isEmpty)
+        throw const FormatException('Isi API key Gemini di Pengaturan.');
+      return gemini.transcribeAudio(
+        audioFile: audioFile,
+        apiKey: geminiApiKey,
+        transcribeOne: true,
+        onProgress: (v, l) => onProgress?.call(v, l, 'Gemini Transcribe 1'),
+      );
+    }
     final errors = <String>[];
     final hasCloud = _hasGroq(groqApiKey) || _hasGemini(geminiApiKey);
 
@@ -135,7 +147,7 @@ class AiOrchestrator {
           ? (hasCloud
                 ? 'Semua AI gagal dan model lokal belum dipasang.'
                 : 'Tidak ada API key AI dan model lokal belum dipasang. '
-                    'Isi Groq/Gemini atau install model lokal di Pengaturan.')
+                      'Isi Groq/Gemini atau install model lokal di Pengaturan.')
           : errors.join('\n'),
     );
   }
@@ -192,15 +204,17 @@ class AiOrchestrator {
   }) async {
     final errors = <String>[];
     final hasYt = normalizeYoutubeWatchUrl(youtubeUrl) != null;
-    final preferOpenAiCompat = openAiCompatible != null &&
+    final preferOpenAiCompat =
+        openAiCompatible != null &&
         openAiCompatible.apiKey.trim().isNotEmpty &&
         openAiCompatible.model.trim().isNotEmpty;
     final preferOpenRouter =
         !preferOpenAiCompat &&
         OpenRouterService.isOpenRouterClipModel(groqModel) &&
-            _hasOpenRouter(openrouterApiKey);
+        _hasOpenRouter(openrouterApiKey);
 
     Future<List<ClipSegment>> runGemini() => gemini.suggestHooks(
+      special: groqModel,
       transcript: transcript,
       videoDuration: videoDuration,
       apiKey: geminiApiKey,
@@ -214,6 +228,8 @@ class AiOrchestrator {
       customPrompt: customPrompt,
     );
 
+    if (groqModel == 'agentic-yt' || groqModel == 'cf-gemma')
+      return runGemini();
     Future<List<ClipSegment>> runGroq() => groq.suggestHooks(
       transcript: transcript,
       videoDuration: videoDuration,
@@ -242,8 +258,12 @@ class AiOrchestrator {
     );
 
     List<ClipSegment> runLocal() {
-      if(requirePrompt)throw const FormatException('AI belum bisa menjalankan arahan. Periksa API key dan kuota atau cari tanpa arahan.');
-      final src = transcriptResult ??
+      if (requirePrompt)
+        throw const FormatException(
+          'AI belum bisa menjalankan arahan. Periksa API key dan kuota atau cari tanpa arahan.',
+        );
+      final src =
+          transcriptResult ??
           TranscriptResult(
             text: transcript,
             cues: [

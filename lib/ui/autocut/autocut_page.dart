@@ -1,3 +1,4 @@
+import '../depth_preview.dart';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -614,6 +615,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       final segment = ClipSegment(index: 0, start: _trimStart, end: _trimEnd);
       await recovery.phase('Merender video dengan subtitle');
       final (outputFile, _) = await widget.pipeline.renderClip(
+        depthAsset: ClipLayoutTemplate.values.byName(preset.id).depthAsset,
         source: file,
         sourceInfo: _sourceInfo,
         segment: segment,
@@ -936,6 +938,10 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
   // ── Preview layers ───────────────────────────────────────────────────────────
 
   Widget _buildPreview(Size box) {
+    final depth=ClipLayoutTemplate.values.byName(_kPresets[_selectedPreset].id).depthAsset;
+    if(depth!=null && _videoFile!=null && !_playing){
+      return SizedBox.fromSize(size:box,child:DepthPreview(key:ValueKey((_videoFile!.path,depth,_trimStart)),asset:depth,source:_videoFile!,position:_trimStart));
+    }
     if (_layoutConfig.mode == LayoutMode.columnSplit) {
       return _buildColumnPreview(box);
     }
@@ -1556,6 +1562,8 @@ class _PresetThumbnail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final asset=ClipLayoutTemplate.values.byName(preset.id).depthAsset;
+    if(asset!=null)return DepthBadge(asset:asset);
     final landscape = preset.ratio == RatioOption.letterboxLandscape;
     final w = landscape ? 50.0 : 30.0;
     final h = landscape ? 30.0 : 50.0;

@@ -1,3 +1,5 @@
+import 'depth_template.dart';
+import 'portrait.dart' show studioTemp;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -318,6 +320,7 @@ class VideoPipeline {
     bool emphasisZoom = false,
     List<String>? emphasisKeywords,
     List<RoundedStoryBeat>? roundedStoryBeats,
+    DepthPass? depth,
     String? columnLeftDimEnable,
     String? columnRightDimEnable,
   }) {
@@ -468,7 +471,10 @@ class VideoPipeline {
         complexParts.addAll(spec.parts);
         currentLabel = spec.outLabel;
       } else if (_ratioUsesFitCanvas(ratio)) {
-        vfChain = _buildStandardFilter(gamerLayout, dims, info, debug);
+        vfChain = depth==null ? _buildStandardFilter(gamerLayout, dims, info, debug) :
+          _buildCoverViewportFilter(zoom:(gamerLayout?.gameScale??1.0).clamp(1.0,5.0),
+          offsetX:-(gamerLayout?.gameOffsetX??0),offsetY:-(gamerLayout?.gameOffsetY??0),
+          targetW:dims.width,targetH:dims.height,srcW:info.width,srcH:info.height);
       } else if (ratio == RatioOption.letterboxLandscape) {
         vfChain = _buildLetterboxLandscapeFilter(dims, info, debug);
       } else if (ratio == RatioOption.original) {
@@ -513,6 +519,10 @@ class VideoPipeline {
       }
     }
 
+    if(depth!=null){
+      ensureComplexChain();
+      currentLabel=depth.append(complexParts,currentLabel);
+    }
     final sideShade = gamerLayout?.sideShade;
     if (!skipLayout && sideShade != null) {
       ensureComplexChain();
@@ -3068,6 +3078,7 @@ class VideoPipeline {
   }
 
   Future<(File, String)> renderClip({
+    String? depthAsset,
     required File source,
     File? secondarySource,
     VideoSourceInfo? sourceInfo,
@@ -3108,7 +3119,7 @@ class VideoPipeline {
     // Rounded Story = kartu rounded + caption story (desktop `roundedFrame`).
     await ProcessRecovery.instance.setPhase('Menyiapkan video untuk render');
     var roundedFrame = false;
-    if (subtitleStyle?.captionStyle == SubtitleCaptionStyle.roundedStory) {
+    if (depthAsset==null && subtitleStyle?.captionStyle == SubtitleCaptionStyle.roundedStory) {
       final standard =
           (gamerLayout?.mode ?? LayoutMode.standard) == LayoutMode.standard;
       if (standard && subtitles && (subtitleCues?.isNotEmpty ?? false)) {
@@ -3130,6 +3141,10 @@ class VideoPipeline {
       );
     }
 
+    if(depthAsset!=null){
+      if(ratio!=RatioOption.portrait916||(gamerLayout?.mode??LayoutMode.standard)!=LayoutMode.standard)throw const FormatException('Template hapus latar membutuhkan format 9:16.');
+      if((segment.end??info.duration)-(segment.start??Duration.zero)>const Duration(minutes:3))throw const FormatException('Template hapus latar mendukung klip hingga 3 menit.');
+    }
     final needsLayoutFilter =
         ratio != RatioOption.original ||
         (subtitles && (subtitleCues?.isNotEmpty ?? false)) ||
@@ -3170,7 +3185,7 @@ class VideoPipeline {
       gamerLayout: gamerLayout,
       addWatermark: addWatermark,
     );
-    if (canNative &&
+    if (depthAsset==null && canNative &&
         !needsPostAudio &&
         beforeSubtitleBurn == null &&
         !emphasisZoom &&
@@ -3536,6 +3551,7 @@ class VideoPipeline {
         bool deferSubtitleBurn = false,
         void Function(double encodeFraction, String phase)? onProgress,
       }) => _renderByTranscoding(
+        depthAsset:depthAsset,
         source: safe.$1,
         secondarySource: secondarySource,
         segment: segment,
@@ -4440,6 +4456,7 @@ class VideoPipeline {
   }
 
   Future<(File, String)> _renderByTranscoding({
+    String? depthAsset,
     required File source,
     File? secondarySource,
     required ClipSegment segment,
@@ -4649,6 +4666,9 @@ class VideoPipeline {
         : introVideoInputIndex + 1;
     final introPadSec = introBake?.durationSec ?? 0.0;
     final totalOutputSec = durationSeconds + introPadSec;
+    final depth=depthAsset==null?null:DepthPass(nextInput+(watermarkRaw!=null?1:0)+(introBake!=null?2:0),dims.width,dims.height,depthAsset);
+    Directory? depthDir;
+    List<String> depthInputs=const [];
 
     final (filterSpec, debugInfo) = _buildFilter(
       ratio: ratio,
@@ -4677,6 +4697,7 @@ class VideoPipeline {
       emphasisKeywords: emphasisKeywords,
       deferSubtitleBurn: deferSubtitleBurn,
       roundedStoryBeats: roundedStoryBeats,
+      depth:depth,
       columnLeftDimEnable: columnLeftDimEnable,
       columnRightDimEnable: columnRightDimEnable,
     );
@@ -4736,6 +4757,7 @@ class VideoPipeline {
           '-i',
           introBake.audio.path,
         ],
+        ...depthInputs,
       ];
 
       final bakeIntro =
@@ -5003,6 +5025,12 @@ class VideoPipeline {
     }
 
     try {
+      if(depth!=null){
+        depthDir=await studioTemp();
+        final headline=[segment.caption,titleCardOverlay?.text,if(subtitleCues?.isNotEmpty==true)subtitleCues!.take(3).map((c)=>c.text).join(' ')].whereType<String>().firstWhere((v)=>v.trim().isNotEmpty,orElse:()=>'');
+        depthInputs=await depth.prepare(depthDir,['-ss',_formatSeconds(startDuration),'-t',durationSeconds.toStringAsFixed(3),'-i',source.path],headline,(label)=>onProgress?.call(.01,label));
+        if(_cancelRequested)throw Exception('Render dibatalkan.');
+      }
       Object? lastError;
       for (final encoder in encoders) {
         try {
@@ -5020,6 +5048,7 @@ class VideoPipeline {
       throw lastError ??
           Exception('Semua encoder gagal: ${encoders.join(', ')}');
     } finally {
+      if(depthDir!=null){try{await depthDir.delete(recursive:true);}catch(_){}}
       for (final raw in [
         overlayRaw,
         overlayTextRaw,

@@ -121,6 +121,7 @@ flutter {
 }
 
 dependencies {
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.22.0")
     // YouTube download engine (dari YT Downloader) — bukan Play listing.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

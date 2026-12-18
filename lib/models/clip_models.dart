@@ -1493,6 +1493,16 @@ enum ClipLayoutTemplate {
   /// Desktop id `duet_column`. Bukan dual split atas-bawah.
   // ignore: constant_identifier_names
   duet_column,
+  gridType,solarEcho,cobaltCut,
+}
+
+extension DepthChoice on ClipLayoutTemplate {
+ String? get depthAsset=>switch(this){
+ ClipLayoutTemplate.gridType=>'grid',
+ ClipLayoutTemplate.solarEcho=>'solar',
+ ClipLayoutTemplate.cobaltCut=>'cobalt',
+ _=>null,
+ };
 }
 
 @immutable
@@ -1537,6 +1547,28 @@ const kClipLayoutTemplateSpecs = <ClipLayoutTemplateSpec>[
     ratio: RatioOption.portrait916,
     layout: GamerLayoutConfig(),
   ),
+  ClipLayoutTemplateSpec(
+    id: ClipLayoutTemplate.gridType,
+    label: 'Grid Type',
+    description: 'Hapus latar · Teks besar di belakang orang',
+    ratio: RatioOption.portrait916,
+    layout: GamerLayoutConfig(),
+  ),
+  ClipLayoutTemplateSpec(
+    id: ClipLayoutTemplate.solarEcho,
+    label: 'Solar Echo',
+    description: 'Hapus latar · Cincin cahaya bergerak',
+    ratio: RatioOption.portrait916,
+    layout: GamerLayoutConfig(),
+  ),
+  ClipLayoutTemplateSpec(
+    id: ClipLayoutTemplate.cobaltCut,
+    label: 'Cobalt Cut',
+    description: 'Hapus latar · Poster biru dan grafis kinetik',
+    ratio: RatioOption.portrait916,
+    layout: GamerLayoutConfig(),
+  ),
+
   ClipLayoutTemplateSpec(
     id: ClipLayoutTemplate.portraitBlur,
     label: 'Portrait Blur',

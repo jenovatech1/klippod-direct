@@ -81,3 +81,7 @@ tool/*.bin
 
 # Backup kode YT Downloader lama (tidak ikut product Direct)
 /_port_yt/
+# Klippod motion template loops
+!/assets/html_motion/grid.mp4
+!/assets/html_motion/solar.mp4
+!/assets/html_motion/cobalt.mp4

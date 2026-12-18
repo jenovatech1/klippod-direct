@@ -1546,7 +1546,9 @@ class _AiPanelState extends ConsumerState<_AiPanel> {
     final hasLocal = state.localWhisperReady;
     final String modelLabel;
     final clipModel = GroqService.normalizeClipModelId(state.selectedClipModel);
-    if (OpenRouterService.isOpenRouterClipModel(clipModel) && hasOpenRouter) {
+    if (clipModel == 'cf-gemma') {
+      modelLabel = 'Gemma 4 · Cloudflare';
+    } else if (OpenRouterService.isOpenRouterClipModel(clipModel) && hasOpenRouter) {
       modelLabel = 'OpenRouter (hook) + Whisper cloud';
     } else if (GroqService.isOwnAiClipModel(clipModel)) {
       modelLabel = 'AI sendiri + Whisper';

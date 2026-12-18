@@ -1,3 +1,4 @@
+import 'creator_ai.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -50,6 +51,7 @@ class GeminiService {
   }
 
   Future<List<ClipSegment>> suggestHooks({
+    String? special,
     required String transcript,
     required Duration videoDuration,
     required String apiKey,
@@ -62,16 +64,24 @@ class GeminiService {
     List<(Duration start, Duration end)>? excludeRanges,
     String? customPrompt,
   }) async {
-    final fitted = transcript.length > 48000
+    final fitted = special != 'cf-gemma' && transcript.length > 48000
         ? TranscriptResult.trimForClipPlan(transcript, maxChars: 48000)
         : transcript;
-    final normalizedYt = normalizeYoutubeWatchUrl(youtubeUrl);
+    final normalizedYt = special == 'cf-gemma'
+        ? null
+        : normalizeYoutubeWatchUrl(youtubeUrl);
     final ytHint = normalizedYt == null
         ? ''
         : ' Gunakan juga video YouTube publik yang dilampirkan untuk menilai reaksi visual / momen tanpa dialog.';
     final prompt =
         '${buildClipSuggestPrompt(transcript: fitted, videoDuration: videoDuration, promptMode: promptMode, engine: engine, clipDurationHint: clipDurationHint, minClips: minClips, maxClips: maxClips, excludeRanges: excludeRanges, customPrompt: customPrompt)}$ytHint';
 
+    if (special == 'cf-gemma' || special == 'agentic-yt') {
+      final text = special == 'cf-gemma'
+          ? await cloudRun(prompt)
+          : await agentVideo(apiKey, normalizedYt, prompt);
+      return parseHookSegments(text, videoDuration);
+    }
     final parts = <Map<String, dynamic>>[
       {'text': prompt},
       if (normalizedYt != null)
@@ -164,6 +174,7 @@ class GeminiService {
 
   /// Fallback transkrip (tanpa word timing karaoke).
   Future<TranscriptResult> transcribeAudio({
+    bool transcribeOne = false,
     required File audioFile,
     required String apiKey,
     Duration requestTimeout = const Duration(seconds: 300),
@@ -179,6 +190,28 @@ class GeminiService {
     );
     onProgress?.call(0.45, 'Gemini mentranskripsi…');
 
+    if (transcribeOne)
+      return timedCues(
+        await interaction(
+          apiKey,
+          'gemini-transcribe-1',
+          [
+            {
+              'type': 'audio',
+              'uri': uploaded.uri,
+              'mime_type': uploaded.mimeType,
+            },
+          ],
+          config: {
+            'transcription_config': {
+              'mode': {
+                'type': 'verbatim',
+                'timestamp_granularities': ['word'],
+              },
+            },
+          },
+        ),
+      );
     final langLine = languageHint.trim().isEmpty
         ? ''
         : 'The spoken language is likely "$languageHint". ';
@@ -547,12 +580,17 @@ class GeminiService {
       throw Exception('Teks kosong.');
     }
     onStatus?.call('Mengirim ke Gemini TTS…');
-    final pcm = await speechPcm(
-      _client, key: apiKey, text: trimmed, voice: voiceName, preferred: model,
-    ).timeout(
-      const Duration(seconds: 120),
-      onTimeout: () => throw Exception('Gemini TTS timeout.'),
-    );
+    final pcm =
+        await speechPcm(
+          _client,
+          key: apiKey,
+          text: trimmed,
+          voice: voiceName,
+          preferred: model,
+        ).timeout(
+          const Duration(seconds: 120),
+          onTimeout: () => throw Exception('Gemini TTS timeout.'),
+        );
     onStatus?.call('Menyimpan audio…');
     const rate = 24000;
     final dir = await Directory.systemTemp.createTemp('klippod_gemini_tts_');
