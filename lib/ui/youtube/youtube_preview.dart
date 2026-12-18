@@ -145,8 +145,9 @@ class YoutubePreviewState extends State<YoutubePreview> {
             );
           }
           return Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              AspectRatio(aspectRatio: value.aspectRatio, child: child),
+              Flexible(child: AspectRatio(aspectRatio: value.aspectRatio, child: child)),
               Row(
                 children: [
                   IconButton(

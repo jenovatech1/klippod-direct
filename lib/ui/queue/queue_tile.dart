@@ -1,3 +1,4 @@
+import '../clip_inspect.dart';
 import '../creator_page.dart';
 import 'package:flutter/material.dart';
 import 'package:klippod/models/clip_models.dart';
@@ -162,6 +163,8 @@ class QueueTile extends StatelessWidget {
                       ),
                       label: Text(background ? 'Hapus latar' : 'Thumbnail'),
                     ),
+                if (isDone && (job.outputPath??'').isNotEmpty)
+                  OutlinedButton.icon(onPressed:()=>Navigator.push(context,MaterialPageRoute(builder:(_)=>ClipInspect(job))),icon:const Icon(Icons.fact_check_outlined),label:const Text('Cek sebelum posting')),
                 if (isDone && onEdit != null)
                   OutlinedButton.icon(
                     onPressed: onEdit,

@@ -1,3 +1,4 @@
+import '../moment_deck.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -286,7 +287,7 @@ class _OneClickProcessPageState extends ConsumerState<OneClickProcessPage> {
     await Future<void>.delayed(const Duration(milliseconds: 400));
     if (!mounted || _aborted) return;
 
-    notifier.enqueueJobs(replace: true);
+    notifier.enqueueJobs(replace: true, selectedOnly: _phase==OneClickPhase.review);
     if (!mounted || _aborted) return;
     if (!await confirmRenderIfMemoryLow(context)) {
       if (!mounted) return;
@@ -615,15 +616,22 @@ class _OneClickProcessPageState extends ConsumerState<OneClickProcessPage> {
                             style: Theme.of(context).textTheme.titleSmall,
                           ),
                           const SizedBox(height: 8),
-                          ..._previewSegments.map(
+                          ...(_phase==OneClickPhase.review ? state.segments : _previewSegments).map(
                             (s) => Padding(
                               padding: const EdgeInsets.only(bottom: 6),
-                              child: _SegmentChip(segment: s),
+                              child: Opacity(opacity: s.enabled ? 1 : .4, child: _SegmentChip(segment: s)),
                             ),
                           ),
                         ],
                         if (_phase == OneClickPhase.review) ...[
                           const SizedBox(height: 16),
+                          if(state.localPath!=null&&state.segments.isNotEmpty&&state.segments.every((c)=>c.start!=null&&c.end!=null&&c.sceneRanges.isEmpty))
+                            OutlinedButton.icon(icon:const Icon(Icons.swipe_vertical_rounded), label:Text('Tinjau momen · ${state.segments.where((c)=>c.enabled).length} dipilih'), onPressed:state.autoDetecting?null:()async{
+                             final clips=state.segments;
+                             final result=await reviewMoments(context,clips,{for(int i=0;i<clips.length;i++)if(clips[i].enabled)i},(i)=>LocalMoment(clips[i].sourcePath??state.localPath!,clips[i]));
+                             if(!mounted||result==null)return;
+                             for(int i=0;i<clips.length;i++){if(clips[i].enabled!=result.contains(i))notifier.updateSegment(i,enabled:result.contains(i));}
+                            }),
                           OutlinedButton.icon(
                             onPressed: state.autoDetecting
                                 ? null
@@ -633,11 +641,11 @@ class _OneClickProcessPageState extends ConsumerState<OneClickProcessPage> {
                           ),
                           const SizedBox(height: 10),
                           FilledButton.icon(
-                            onPressed: state.autoDetecting
+                            onPressed: state.autoDetecting||!state.segments.any((c)=>c.enabled)
                                 ? null
                                 : () => _continuePipeline(),
                             icon: const Icon(Icons.play_arrow_rounded),
-                            label: const Text('Lanjut render'),
+                            label: Text('Lanjut render (${state.segments.where((c)=>c.enabled).length})'),
                           ),
                         ],
                         if (_phase == OneClickPhase.rendering) ...[

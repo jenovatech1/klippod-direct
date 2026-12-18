@@ -1,4 +1,5 @@
-﻿import 'dart:async';
+﻿import '../services/speech_hook.dart';
+import 'dart:async';
 import '../services/direct_activity.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -67,6 +68,7 @@ class ClipFormState {
   final ClipMode mode;
   final int clipCount;
   final List<ClipSegment> segments;
+  final bool speechIntro;
   final bool includeSubtitles;
   final String groqApiKey;
   final GroqConnectionState groqConnectionState;
@@ -170,6 +172,7 @@ class ClipFormState {
     this.mode = ClipMode.manual,
     this.clipCount = 3,
     this.segments = const [],
+    this.speechIntro = false,
     this.includeSubtitles = false,
     this.groqApiKey = '',
     this.groqConnectionState = GroqConnectionState.unknown,
@@ -278,6 +281,7 @@ class ClipFormState {
     ClipMode? mode,
     int? clipCount,
     List<ClipSegment>? segments,
+    bool? speechIntro,
     bool? includeSubtitles,
     String? groqApiKey,
     GroqConnectionState? groqConnectionState,
@@ -374,6 +378,7 @@ class ClipFormState {
       mode: mode ?? this.mode,
       clipCount: clipCount ?? this.clipCount,
       segments: segments ?? this.segments,
+      speechIntro: speechIntro ?? this.speechIntro,
       includeSubtitles: includeSubtitles ?? this.includeSubtitles,
       groqApiKey: groqApiKey ?? this.groqApiKey,
       groqConnectionState: groqConnectionState ?? this.groqConnectionState,
@@ -2178,6 +2183,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     _persistProject();
   }
 
+  void setSpeechIntro(bool value) => state = state.copyWith(speechIntro:value);
   void setSubtitleStyle(SubtitleStyle style) {
     var normalized = style.copyWith(
       verticalOffset: normalizeSubtitleOffset(style.verticalOffset),
@@ -4708,7 +4714,16 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             state.clipScopedEditing &&
             state.scenes.length > 1 &&
             !secondaryLayout;
-        final composeScenes = recapScenes.length > 1
+        final bodyStart = clamped.start ?? Duration.zero;
+        final bodyEnd = clamped.end ?? jobInfo?.duration ?? Duration.zero;
+        final introCue = state.speechIntro && !state.clipScopedEditing && subtitleForRender!=null &&
+            !secondaryLayout && !useMultiScene && recapScenes.isEmpty &&
+            bodyEnd-bodyStart<=const Duration(seconds:175) && jobInfo?.hasAudio==true
+            ? speechHook(subtitleForRender,bodyEnd-bodyStart) : null;
+        if(introCue!=null) {
+          subtitleForRender=hookTimeline(subtitleForRender!,introCue);
+        }
+        final composeScenes = introCue!=null ? hookScenes(bodyStart,bodyEnd,introCue) : recapScenes.length > 1
             ? recapScenes
             : (useMultiScene ? state.scenes : const <ClipScene>[]);
         if (composeScenes.length > 1 && !secondaryLayout) {
@@ -4748,6 +4763,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
           sourceForRender = await pipeline.composeSceneSequence(
             source: jobSource,
             scenes: composeScenes,
+            seekWindow: introCue!=null,
           );
           scenesForDraft = composeScenes;
           infoForRender = await pipeline.probeLocalFile(sourceForRender);
@@ -4761,6 +4777,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             end: sceneDuration,
             enabled: clamped.enabled,
             caption: clamped.caption,
+            keywords: clamped.keywords,
             hookScore: clamped.hookScore,
             viralityLabel: clamped.viralityLabel,
             viralityReason: clamped.viralityReason,

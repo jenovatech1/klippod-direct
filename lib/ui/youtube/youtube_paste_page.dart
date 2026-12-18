@@ -1,3 +1,4 @@
+import '../moment_deck.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import '../../services/direct_activity.dart';
@@ -1299,6 +1300,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                         ),
                       ],
                     ),
+                    OutlinedButton.icon(icon:const Icon(Icons.swipe_vertical_rounded),label:Text('Tinjau momen · ${_selected.length} dipilih'),onPressed:()async{
+                      await _preview.currentState?.pause();
+                      if(!mounted)return;
+                      final result=await reviewMoments(context,_suggestions,_selected,(j)=>YoutubePreview(video:_video!,sources:_sources,start:_suggestions[j].start,end:_suggestions[j].end),cues:_transcript?.cues??const []);
+                      if(mounted && result!=null)setState((){_selected..clear()..addAll(result);});
+                    }),
                     for (var i = 0; i < _suggestions.length; i++)
                       CheckboxListTile(
                         contentPadding: EdgeInsets.zero,

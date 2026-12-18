@@ -1,3 +1,5 @@
+import '../style_reference.dart';
+import '../moment_deck.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -919,6 +921,8 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                             ? Icons.expand_less_rounded
                             : Icons.expand_more_rounded,
                       ),
+                      SpeechSwitch(state,ref.read(clipFormProvider.notifier)),
+                      if (!state.captionStyleLocked) ReferenceButton(ref.read(clipFormProvider.notifier)),
                       if (_captionExpanded)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),

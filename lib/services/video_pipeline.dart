@@ -5479,6 +5479,7 @@ class VideoPipeline {
   Future<File> composeSceneSequence({
     required File source,
     required List<ClipScene> scenes,
+    bool seekWindow=false,
   }) async {
     if (_cancelRequested) throw Exception('Dibatalkan');
     final valid = scenes
@@ -5499,12 +5500,13 @@ class VideoPipeline {
     )) {
       throw Exception('Rentang scene berada di luar durasi video sumber.');
     }
+    final origin=seekWindow?valid.last.sourceStart:Duration.zero;
     final filters = <String>[];
     final concatInputs = StringBuffer();
     for (var i = 0; i < valid.length; i++) {
       final scene = valid[i];
-      final start = _formatSeconds(scene.sourceStart);
-      final end = _formatSeconds(scene.sourceEnd);
+      final start = _formatSeconds(scene.sourceStart-origin);
+      final end = _formatSeconds(scene.sourceEnd-origin);
       filters.add('[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS[v$i]');
       concatInputs.write('[v$i]');
       if (info.hasAudio) {
@@ -5532,6 +5534,7 @@ class VideoPipeline {
       '-hide_banner',
       '-loglevel',
       'error',
+      if(seekWindow)...['-ss',_formatSeconds(origin),'-t',_formatSeconds(valid.last.duration)],
       '-i',
       source.path,
       '-filter_complex',
