@@ -1,4 +1,3 @@
-import '../style_reference.dart';
 import '../moment_deck.dart';
 import 'dart:io';
 
@@ -332,7 +331,6 @@ class _ImportedClipsBatchPageState
                 ),
                 const SizedBox(height: 20),
                 SpeechSwitch(state,ref.read(clipFormProvider.notifier)),
-                      if (!state.captionStyleLocked) ReferenceButton(ref.read(clipFormProvider.notifier)),
                 _SettingsExpansion(
                   title: 'Caption / subtitle',
                   expanded: _captionExpanded,

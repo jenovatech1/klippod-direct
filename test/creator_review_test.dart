@@ -1,8 +1,6 @@
-import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:klippod/models/clip_models.dart';
 import 'package:klippod/services/speech_hook.dart';
-import 'package:klippod/ui/style_reference.dart';
 import 'package:klippod/ui/clip_inspect.dart';
 import 'package:klippod/ui/moment_deck.dart';
 import 'package:flutter/material.dart';
@@ -46,17 +44,6 @@ void main() {
     expect(campaignTags('#wowbanget').contains('#wow'), false);
     expect(campaignSeconds('Minimal 2 menit'), 120);
     expect(campaignSeconds('2 hari'), 0);
-  });
-  test('blank reference avoids claiming text detection', () {
-    expect(readStyle(Uint8List(96 * 160 * 3)).detected, false);
-    final f = Uint8List(96 * 160 * 3);
-    for (int y = 112; y < 120; y++)
-      for (int x = 20; x < 70; x += 2) {
-        f[(96 * y + x) * 3] = 255;
-        f[(96 * y + x) * 3 + 1] = 230;
-      }
-    expect(readStyle(f).pop, true);
-    expect(readStyle(f).y, closeTo(.72, .04));
   });
   testWidgets('review commits only kept items', (t) async {
     Set<int>? out;
