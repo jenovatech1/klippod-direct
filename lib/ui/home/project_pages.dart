@@ -15,7 +15,7 @@ import 'package:klippod/utils/api_key_link.dart';
 const communityChatUrl =
     'https://wa.me/6285190890556?text=Halo%2C%20mau%20join%20group%20komunitas%20Klippod';
 
-const _tutorialId = 'HteWVEbzft4';
+const _tutorialId = 'hpMB5Is4wDQ';
 const _androidTutorialUrl = 'https://www.youtube.com/watch?v=$_tutorialId';
 
 class HomeLandingPage extends StatelessWidget {
