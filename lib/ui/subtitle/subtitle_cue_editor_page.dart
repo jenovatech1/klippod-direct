@@ -7,7 +7,8 @@ import '../../theme/app_theme.dart';
 
 /// Editor cue subtitle per klip: teks dan timing bisa disesuaikan.
 class SubtitleCueEditorPage extends ConsumerStatefulWidget {
-  const SubtitleCueEditorPage({super.key});
+  final Future<void> Function()? onRender;
+  const SubtitleCueEditorPage({super.key, this.onRender});
 
   @override
   ConsumerState<SubtitleCueEditorPage> createState() =>
@@ -84,6 +85,15 @@ class _SubtitleCueEditorPageState extends ConsumerState<SubtitleCueEditorPage> {
 
   void _saveAll() {
     final notifier = ref.read(clipFormProvider.notifier);
+    if (widget.onRender != null) {
+      if (_controllers.any((c) => c.text.trim().isEmpty)) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Teks subtitle tidak boleh kosong.')));
+        return;
+      }
+      notifier.setDraftSubtitleCues(_materializedCues());
+      widget.onRender!();
+      return;
+    }
     final saved = SubtitleCue.normalizeList(
       _materializedCues(),
       maxDuration: Duration(milliseconds: _durationMs),
@@ -287,14 +297,14 @@ class _SubtitleCueEditorPageState extends ConsumerState<SubtitleCueEditorPage> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: const Text('Edit subtitle'),
+        title: Text(widget.onRender == null ? 'Edit subtitle' : 'Koreksi typo'),
         actions: [
-          IconButton(
+          if (widget.onRender == null) IconButton(
             tooltip: 'Tambah subtitle',
             onPressed: _addCue,
             icon: const Icon(Icons.add_rounded),
           ),
-          TextButton(onPressed: _saveAll, child: const Text('Simpan')),
+          TextButton(onPressed: _saveAll, child: Text(widget.onRender == null ? 'Simpan' : 'Render ulang')),
         ],
       ),
       body: _controllers.isEmpty
@@ -326,7 +336,7 @@ class _SubtitleCueEditorPageState extends ConsumerState<SubtitleCueEditorPage> {
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      RangeSlider(
+                      if (widget.onRender == null) RangeSlider(
                         values: RangeValues(
                           cue?.start.inMilliseconds
                                   .clamp(0, _durationMs)
@@ -346,7 +356,7 @@ class _SubtitleCueEditorPageState extends ConsumerState<SubtitleCueEditorPage> {
                             ? null
                             : (values) => _updateTiming(index, values),
                       ),
-                      Wrap(
+                      if (widget.onRender == null) Wrap(
                         spacing: 6,
                         runSpacing: 4,
                         children: [
@@ -413,7 +423,7 @@ class _SubtitleCueEditorPageState extends ConsumerState<SubtitleCueEditorPage> {
                               ),
                             ),
                           ),
-                          Column(
+                          if (widget.onRender == null) Column(
                             children: [
                               IconButton(
                                 tooltip: 'Pisah di posisi kursor',

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:klippod/models/clip_models.dart';
 import 'package:klippod/services/ai_orchestrator.dart';
 import 'package:klippod/services/groq_service.dart';
+import 'package:klippod/services/klippod_ai.dart';
 import 'package:klippod/services/video_pipeline.dart';
 import 'package:klippod/state/clip_form.dart';
 import 'package:klippod/ui/clips/clip_segment_row.dart';
@@ -37,7 +38,7 @@ class AutoClipsSection extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Model: ${GroqService.defaultTranscriptionModel} · ${GroqService.defaultClipPlanningModel}',
+          KlippodAi.instance.enabled ? 'Klippod AI · saldo bersama' : 'Model: ${GroqService.defaultTranscriptionModel} · ${GroqService.defaultClipPlanningModel}',
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 12),

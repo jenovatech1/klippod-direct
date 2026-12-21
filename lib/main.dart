@@ -1,3 +1,5 @@
+import 'package:klippod/services/klippod_ai.dart';
+import 'package:klippod/ui/klippod_credits.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -50,7 +52,7 @@ import 'package:klippod/widgets/player_page.dart';
 final GlobalKey<ScaffoldMessengerState> rootScaffoldMessengerKey =
     GlobalKey<ScaffoldMessengerState>();
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (Platform.isAndroid) PathProviderPlatform.instance = AndroidAppPaths();
 
@@ -73,6 +75,8 @@ void main() {
     return true; // mark handled — reduces sudden isolate death for Dart errors
   };
 
+  await KlippodAi.instance.restore(refresh:false);
+  unawaited(KlippodAi.instance.balance().catchError((_) {}));
   runApp(const ProviderScope(child: KlippodApp()));
 }
 
@@ -134,7 +138,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     _startupChecksComplete = true;
     getTemporaryDirectory().then((dir)=>cleanYoutubeTemp(dir,DateTime.now())).ignore();
     unawaited(_startExternalImportListener());
-    unawaited(_checkAppUpdate());
+    if (Platform.isAndroid && ProductFlavor.isDirectApk && notice == null) {
+      await offerKlippodAi(context, () => mounted && !_busyPickingVideo && !_preparingDialogShown);
+    }
+    if (mounted) unawaited(_checkAppUpdate());
   }
 
   @override
@@ -162,7 +169,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!Platform.isAndroid || !mounted) return;
     if (_busyPickingVideo || _preparingDialogShown) return;
     final info = await _appUpdate.check(ignoreSnooze: force);
-    if (info == null || !mounted) return;
+    if (info == null || !mounted || ModalRoute.of(context)?.isCurrent != true) return;
     if (_updateBannerShown && !force) return;
     _updateBannerShown = true;
     await showAppUpdateSheet(context, info: info, service: _appUpdate);
@@ -345,7 +352,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         SnackBar(
           content: Text(
             hasTranscript
-                ? 'Klip siap dengan subtitle dari sumber.'
+                ? 'Transkrip tersedia. Tampilan subtitle mengikuti pilihan klip.'
                 : 'Klip diimpor. Untuk subtitle, jalankan transkrip di Klippod.',
           ),
           duration: const Duration(seconds: 4),
@@ -733,9 +740,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     ).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
   }
 
-  Future<void> _openYoutubePaste(String url) async {
+  Future<void> _openYoutubePaste(String url, {bool preset = false}) async {
     final result = await Navigator.of(context).push<YoutubeImport>(
-      MaterialPageRoute(builder: (_) => YoutubePastePage(url: url)),
+      MaterialPageRoute(builder: (_) => YoutubePastePage(url: url, fullOnly: preset)),
     );
     if (result == null) return;
     final cached = <File>[];
@@ -796,6 +803,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     if (!ok || !mounted) return;
     notifier.setSourceYoutubeUrl(payload.youtubeUrl);
     notifier.setSourceChannel(payload.sourceChannel);
+    if (preset) notifier.selectVideoPreset(ClipLayoutTemplate.midnightStory);
     await _openProjectDetail();
   }
 
@@ -921,7 +929,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     );
   }
 
-  Future<void> _startVideoProject({LayoutMode? layoutPreset}) async {
+  Future<void> _startPreset() async {
+    var url = '';
+    final input = await showModalBottomSheet<String>(
+      context: context, isScrollControlled: true, showDragHandle: true,
+      builder: (ctx) => SafeArea(child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(ctx).bottom),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text('Preset', style: Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height: 16),
+          FilledButton.icon(onPressed: () => Navigator.pop(ctx, ''),
+            icon: const Icon(Icons.video_library_outlined), label: const Text('Pilih video dari perangkat')),
+          const SizedBox(height: 16),
+          Builder(builder: (context) {
+            void submit() {
+              if (url.trim().isNotEmpty) Navigator.pop(ctx, url.trim());
+            }
+            return TextField(keyboardType: TextInputType.url, onChanged: (v) => url = v,
+              onSubmitted: (_) => submit(),
+              decoration: InputDecoration(labelText: 'Atau tempel tautan YouTube',
+                suffixIcon: IconButton(onPressed: submit, icon: const Icon(Icons.arrow_forward))));
+          }),
+        ])),
+      )),
+    );
+    if (!mounted || input == null) return;
+    if (input.isEmpty) {
+      await _startVideoProject(preset: true);
+    } else {
+      await _openYoutubePaste(input, preset: true);
+    }
+  }
+
+  Future<void> _startVideoProject({LayoutMode? layoutPreset, bool preset = false}) async {
     if (_busyPickingVideo) return;
     final notifier = ref.read(clipFormProvider.notifier);
     notifier.prepareForNormalClip();
@@ -930,6 +970,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     }
     final picked = await _pickVideo(notifier);
     if (!mounted || !picked) return;
+    if (preset) notifier.selectVideoPreset(ClipLayoutTemplate.midnightStory);
     await _openProjectDetail();
   }
 
@@ -1214,6 +1255,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       body: HomeLandingPage(
         state: state,
         busyPicking: _busyPickingVideo,
+        onOpenPreset: ProductFlavor.isDirectApk ? _startPreset : null,
         onCreateVideo: _busyPickingVideo ? () {} : _startVideoProject,
         onOpenAutomatic: _busyPickingVideo ? () {} : _openAutocut,
         onOpenDualSplit: _busyPickingVideo ? () {} : _startDualSplitProject,

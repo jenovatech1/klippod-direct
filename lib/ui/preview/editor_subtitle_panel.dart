@@ -186,6 +186,8 @@ class _EditorSubtitlePanelState extends State<EditorSubtitlePanel> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (widget.styleLocked)
+          SwitchListTile(title:const Text('Tampilkan subtitle'),value:widget.include,onChanged:(v)=>v ? widget.onPresetSelected('side-glow') : widget.onWithoutSubtitle()),
+        if (widget.styleLocked)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Text(

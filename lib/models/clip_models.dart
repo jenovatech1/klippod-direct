@@ -1494,6 +1494,12 @@ enum ClipLayoutTemplate {
   // ignore: constant_identifier_names
   duet_column,
   gridType,solarEcho,cobaltCut,
+  midnightStory, raymondCut,
+}
+
+extension VideoPresetChoice on ClipLayoutTemplate {
+  bool get isVideoPreset =>
+      this == ClipLayoutTemplate.midnightStory || this == ClipLayoutTemplate.raymondCut;
 }
 
 extension DepthChoice on ClipLayoutTemplate {

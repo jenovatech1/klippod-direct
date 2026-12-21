@@ -1,3 +1,4 @@
+import 'video_preset.dart';
 import 'depth_template.dart';
 import 'depth_moments.dart';
 import 'portrait.dart' show studioTemp;
@@ -322,6 +323,7 @@ class VideoPipeline {
     List<String>? emphasisKeywords,
     List<RoundedStoryBeat>? roundedStoryBeats,
     DepthPass? depth,
+    VideoPresetPlan? presetPlan,
     String? columnLeftDimEnable,
     String? columnRightDimEnable,
   }) {
@@ -472,7 +474,7 @@ class VideoPipeline {
         complexParts.addAll(spec.parts);
         currentLabel = spec.outLabel;
       } else if (_ratioUsesFitCanvas(ratio)) {
-        vfChain = depth==null ? _buildStandardFilter(gamerLayout, dims, info, debug) :
+        vfChain = depth==null && presetPlan==null ? _buildStandardFilter(gamerLayout, dims, info, debug) :
           _buildCoverViewportFilter(zoom:(gamerLayout?.gameScale??1.0).clamp(1.0,5.0),
           offsetX:-(gamerLayout?.gameOffsetX??0),offsetY:-(gamerLayout?.gameOffsetY??0),
           targetW:dims.width,targetH:dims.height,srcW:info.width,srcH:info.height);
@@ -523,6 +525,10 @@ class VideoPipeline {
     if(depth!=null){
       ensureComplexChain();
       currentLabel=depth.append(complexParts,currentLabel);
+    }
+    if (presetPlan != null) {
+      ensureComplexChain();
+      currentLabel = presetPlan.append(complexParts, currentLabel, dims.width, dims.height);
     }
     final sideShade = gamerLayout?.sideShade;
     if (!skipLayout && sideShade != null) {
@@ -3079,6 +3085,7 @@ class VideoPipeline {
   }
 
   Future<(File, String)> renderClip({
+    ClipLayoutTemplate? preset,
     String? depthAsset,
     required File source,
     File? secondarySource,
@@ -3119,6 +3126,10 @@ class VideoPipeline {
     _cancelRequested = false;
     // Rounded Story = kartu rounded + caption story (desktop `roundedFrame`).
     await ProcessRecovery.instance.setPhase('Menyiapkan video untuk render');
+    VideoPresetPlan? presetPlan;
+    if (preset != null && (!subtitles || subtitleCues == null || subtitleCues.isEmpty)) {
+      throw const FormatException('Subtitle preset belum tersedia. Periksa transkripsi atau pilih rentang berisi ucapan.');
+    }
     var roundedFrame = false;
     if (depthAsset==null && subtitleStyle?.captionStyle == SubtitleCaptionStyle.roundedStory) {
       final standard =
@@ -3186,7 +3197,7 @@ class VideoPipeline {
       gamerLayout: gamerLayout,
       addWatermark: addWatermark,
     );
-    if (depthAsset==null && canNative &&
+    if (preset == null && depthAsset==null && canNative &&
         !needsPostAudio &&
         beforeSubtitleBurn == null &&
         !emphasisZoom &&
@@ -3242,7 +3253,7 @@ class VideoPipeline {
         subtitleBurnMode = await _resolveSubtitleBurnMode();
         await getFontPath();
         specialAss =
-            roundedFrame ||
+            preset != null || roundedFrame ||
             subtitleStyle.captionStyle == SubtitleCaptionStyle.appleMix;
         if (specialAss) await AppleMixFonts.ensureLoaded();
         var burnFonts = specialAss
@@ -3303,7 +3314,10 @@ class VideoPipeline {
               ? segmentDuration.inMilliseconds / 1000.0
               : 10.0;
           final String content;
-          if (roundedFrame) {
+          if (preset != null) {
+            presetPlan = VideoPresetPlan(preset, segs, durSec);
+            content = presetPlan!.ass(segment.caption);
+          } else if (roundedFrame) {
             roundedBeats = roundedStoryPlan(segs, durSec);
             content = generateTemplateSubtitleAss(
               cues: cuesForAss ?? const [],
@@ -3553,6 +3567,7 @@ class VideoPipeline {
         void Function(double encodeFraction, String phase)? onProgress,
       }) => _renderByTranscoding(
         depthAsset:depthAsset,
+        presetPlan: presetPlan,
         source: safe.$1,
         secondarySource: secondarySource,
         segment: segment,
@@ -3770,7 +3785,7 @@ class VideoPipeline {
             subtitleStyle != null &&
             tempSubtitleFile != null &&
             (subtitleCues?.isNotEmpty ?? false) &&
-            _isSubtitleFontRenderError(e)) {
+            preset == null && _isSubtitleFontRenderError(e)) {
           debugPrint('Subtitle font fallback Roboto');
           final fallbackFonts = await _prepareSubtitleBurnFonts(
             SubtitleFontKey.arial,
@@ -4457,6 +4472,7 @@ class VideoPipeline {
   }
 
   Future<(File, String)> _renderByTranscoding({
+    VideoPresetPlan? presetPlan,
     String? depthAsset,
     required File source,
     File? secondarySource,
@@ -4673,7 +4689,10 @@ class VideoPipeline {
           ? (titleCardOverlay?.textEnd ?? startDuration + const Duration(milliseconds:2200)) - startDuration
           : Duration.zero,
     );
-    final depth = depthAsset == null || depthMoments.isEmpty ? null : DepthPass(
+    final depth = presetPlan?.midnight == true ? DepthPass(
+      nextInput + (watermarkRaw != null ? 1 : 0) + (introBake != null ? 2 : 0),
+      dims.width, dims.height, 'midnight', const [DepthMoment(0, 36, '')],
+    ) : depthAsset == null || depthMoments.isEmpty ? null : DepthPass(
       nextInput + (watermarkRaw != null ? 1 : 0) + (introBake != null ? 2 : 0),
       dims.width, dims.height, depthAsset, depthMoments,
     );
@@ -4708,6 +4727,7 @@ class VideoPipeline {
       deferSubtitleBurn: deferSubtitleBurn,
       roundedStoryBeats: roundedStoryBeats,
       depth:depth,
+      presetPlan: presetPlan,
       columnLeftDimEnable: columnLeftDimEnable,
       columnRightDimEnable: columnRightDimEnable,
     );

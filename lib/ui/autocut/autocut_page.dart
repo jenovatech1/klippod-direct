@@ -1,3 +1,5 @@
+import 'dart:async' show unawaited;
+import 'package:klippod/services/klippod_ai.dart';
 import '../depth_preview.dart';
 import 'dart:io';
 import 'dart:math' as math;
@@ -12,6 +14,7 @@ import 'package:klippod/models/clip_models.dart';
 import 'package:klippod/services/share_service.dart';
 import 'package:klippod/services/ai_orchestrator.dart';
 import 'package:klippod/services/groq_service.dart';
+import 'package:klippod/services/project_defaults.dart';
 import 'package:klippod/services/preview_proxy_service.dart';
 import 'package:klippod/services/purchase_service.dart';
 import 'package:klippod/services/process_recovery.dart';
@@ -138,12 +141,21 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
 
   // Render
   bool _rendering = false;
+  bool _subtitles=true;
+  bool _changedCaptions=false;
+  Future<void> _readCaptionDefault()async{
+    final defaults=await ref.read(projectDefaultsStoreProvider).loadSaved();
+    if(mounted&&!_changedCaptions&&!_rendering&&defaults!=null){
+      setState(()=>_subtitles=defaults.captionPresetId!=kNoSubtitlePresetId);
+    }
+  }
   bool _cancelRequested = false;
   String? _lastRenderedPath;
 
   @override
   void initState() {
     super.initState();
+    unawaited(_readCaptionDefault());
     VideoPlaybackGate.instance.register(this, _releasePlayerForRender);
     _subtitleVerticalOffset =
         _kPresets[_selectedPreset].subtitleStyle.verticalOffset;
@@ -478,7 +490,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
     if (file == null || _rendering) return;
 
     final ai = ref.read(aiOrchestratorProvider);
-    if (!ref.read(clipFormProvider).hasAnyAiKey) {
+    if (_subtitles && !ref.read(clipFormProvider).hasAnyAiKey) {
       final go = await showAiKeyRequiredDialog(context);
       if (!go || !mounted) return;
       if (!ref.read(clipFormProvider).hasAnyAiKey) return;
@@ -538,13 +550,20 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       operation: 'Membuat klip Template',
       phase: 'Menyiapkan pemrosesan video',
       autofocus: _layoutConfig.autoFocusEnabled,
-      subtitles: true,
+      subtitles: _subtitles,
     );
 
     try {
       if (!mounted || _cancelRequested) return;
       await VideoPlaybackGate.instance.releaseAll();
       if (!mounted || _cancelRequested) return;
+      if (_subtitles){
+      final TranscriptResult transcript;
+      if(KlippodAi.instance.enabled){
+        transcript=(await KlippodAi.instance.analyze(file,_trimStart,_trimEnd-_trimStart,count:0,
+          progress:(v,label)=>updateProgress(.25+v*.2,label),
+          check:(){if(!mounted||_cancelRequested)throw const FormatException('Dibatalkan.');})).transcript;
+      }else{
       final useLocalAsr =
           formState.localWhisperReady &&
           formState.groqApiKey.trim().isEmpty &&
@@ -572,7 +591,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       );
 
       await recovery.phase('Mentranskrip audio untuk subtitle');
-      final transcript = await ai.transcribeAudio(
+      transcript = await ai.transcribeAudio(
         audioFile: audioFile,
         groqApiKey: formState.groqApiKey,
         geminiApiKey: formState.geminiApiKey,
@@ -586,6 +605,8 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       );
       if (!mounted || _cancelRequested) return;
 
+      }
+      if (!mounted || _cancelRequested) return;
       final offset = Duration(milliseconds: subtitleStyle.subtitleOffsetMs);
       subtitleCues = transcript.cues.map((c) {
         final shifted = c.withOffset(offset);
@@ -606,6 +627,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       if (subtitleCues.isEmpty) {
         throw Exception('Transkripsi kosong — tidak ada teks subtitle.');
       }
+      }
       phase = 'render';
       updateProgress(0.48, 'Merender video…');
       final addWatermark = await ref
@@ -613,14 +635,14 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
           .shouldAddBrandingWatermark();
       if (!mounted || _cancelRequested) return;
       final segment = ClipSegment(index: 0, start: _trimStart, end: _trimEnd);
-      await recovery.phase('Merender video dengan subtitle');
+      await recovery.phase(_subtitles?'Merender video dengan subtitle':'Merender video tanpa subtitle');
       final (outputFile, _) = await widget.pipeline.renderClip(
         depthAsset: ClipLayoutTemplate.values.byName(preset.id).depthAsset,
         source: file,
         sourceInfo: _sourceInfo,
         segment: segment,
         ratio: preset.ratio,
-        subtitles: true,
+        subtitles: _subtitles,
         subtitleStyle: subtitleStyle,
         subtitleCues: subtitleCues,
         gamerLayout: _layoutConfig,
@@ -766,6 +788,11 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
       appBar: AppBar(
         title: const Text('Template'),
         actions: [
+          if(_ready&&!_rendering) IconButton(
+            tooltip:_subtitles?'Matikan subtitle':'Aktifkan subtitle',
+            icon:Icon(_subtitles?Icons.closed_caption:Icons.closed_caption_disabled_outlined),
+            onPressed:()=>setState((){_changedCaptions=true;_subtitles=!_subtitles;}),
+          ),
           if (_lastRenderedPath != null && !_rendering)
             IconButton(
               tooltip: 'Lihat hasil terakhir',
@@ -844,7 +871,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
                           if (_controller != null) _buildPreview(box),
                           if (_layoutConfig.sideShade != null)
                             _buildSideShade(box, _layoutConfig.sideShade!),
-                          if (_ready) _buildSubtitleOverlay(box),
+                          if (_ready && _subtitles) _buildSubtitleOverlay(box),
                           // Play icon — visual only, IgnorePointer agar
                           // tidak memblokir gesture di bawahnya.
                           IgnorePointer(

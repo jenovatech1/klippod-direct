@@ -17,7 +17,7 @@ publish_to: "none" # Remove this line if you wish to publish to pub.dev
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
 # Line produk baru (Direct APK) — jangan lanjutkan numbering YT Downloader 1.9.x.
-version: 2.0.18+218
+version: 2.0.20+220
 
 environment:
   sdk: ^3.8.1
@@ -65,6 +65,7 @@ dependencies:
   webview_flutter_android: ^4.3.0
   whisper_ggml:
     path: third_party/whisper_ggml
+  qr_flutter: ^4.1.0
   # Catatan: in_app_update (Play) diganti update GitHub APK untuk Direct.
 
 dev_dependencies:
@@ -95,6 +96,7 @@ flutter:
     - assets/fonts/apple-mix/
     - assets/sfx/
     - assets/tutorial/
+    - assets/presets/
     - assets/bgm/
     - assets/html_motion/grid.mp4
     - assets/html_motion/solar.mp4

@@ -1,4 +1,5 @@
-﻿import 'package:flutter/material.dart';
+import 'package:klippod/ui/klippod_credits.dart';
+import 'package:flutter/material.dart';
 
 import 'package:klippod/ui/settings/settings_page.dart';
 
@@ -9,36 +10,43 @@ Future<bool> showAiKeyRequiredDialog(
   BuildContext context, {
   VoidCallback? onOpenSettings,
 }) async {
-  final go = await showDialog<bool>(
+  final go = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: const Text('AI diperlukan'),
       content: const Text(
-        'Fitur AI (hook, subtitle, template) butuh salah satu:\n\n'
-        '• API key Groq atau Gemini (gratis, prioritas utama), atau\n'
-        '• Model AI lokal Whisper Base (~142MB) di Pengaturan.\n\n'
-        'Langganan Klippod Pro hanya untuk ekspor tanpa watermark.',
+        'Gunakan menit Klippod AI untuk transkripsi dan klip otomatis. Atau pilih API key pribadi atau model lokal di Pengaturan.',
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(ctx).pop(false),
+          onPressed: () => Navigator.of(ctx).pop(),
           child: const Text('Batal'),
         ),
-        FilledButton(
-          onPressed: () => Navigator.of(ctx).pop(true),
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop('settings'),
           child: const Text('Ke pengaturan'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(ctx).pop('credits'),
+          child: const Text('Klippod AI'),
         ),
       ],
     ),
   );
-  if (go != true) return false;
+  if (go == null) return false;
+  if (go == 'credits' && context.mounted) {
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const CreditPage()));
+    return true;
+  }
   if (!context.mounted) return true;
   if (onOpenSettings != null) {
     onOpenSettings();
   } else {
-    await Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => const SettingsPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
   }
   return true;
 }

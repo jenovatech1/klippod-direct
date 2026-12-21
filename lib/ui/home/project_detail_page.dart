@@ -1,3 +1,6 @@
+import 'package:klippod/utils/manual_ranges_parser.dart';
+import 'video_preset_panel.dart';
+import 'package:klippod/services/klippod_ai.dart';
 import '../moment_deck.dart';
 import 'dart:async';
 import 'dart:io';
@@ -70,6 +73,13 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
   bool _groqDefaultsApplied = false;
   bool _autoFocusRamBlocked = false;
   final _manualClipsKey = GlobalKey<ManualClipsSectionState>();
+  TextEditingController? _presetInput;
+  TextEditingController _presetRanges(ClipFormState state, Duration duration) {
+    final saved = state.mode == ClipMode.manual ? formatSegmentsForInput(state.segments) : '';
+    return _presetInput ??= TextEditingController(
+      text: saved.isEmpty ? ManualClipsSectionState.sampleRangesFor(duration) : saved,
+    );
+  }
   final _aiInstructionController = TextEditingController();
   final _aiInstructionFocus = FocusNode();
 
@@ -133,6 +143,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     _groqDefaultsApplied = true;
     final state = ref.read(clipFormProvider);
     final notifier = ref.read(clipFormProvider.notifier);
+    if (state.layoutTemplate.isVideoPreset && state.segments.isNotEmpty) return;
     if (state.hasAnyAiKey) {
       if (state.mode != ClipMode.auto) {
         notifier.setMode(ClipMode.auto);
@@ -144,7 +155,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     if (state.mode != ClipMode.manual) {
       notifier.setMode(ClipMode.manual);
     }
-    if (state.includeSubtitles) {
+    if (state.includeSubtitles && !state.layoutTemplate.isVideoPreset) {
       notifier.toggleSubtitles(false);
     }
   }
@@ -552,6 +563,11 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
   }
 
   Future<void> _initPlayer() async {
+    final state = ref.read(clipFormProvider);
+    if (state.layoutTemplate.isVideoPreset) {
+      _rangeEnd = _maxRangeEndFraction(state.sourceInfo?.duration ?? Duration.zero);
+      return;
+    }
     final path = ref.read(clipFormProvider).localPath;
     if (path == _loadedPath && _controller != null) return;
     if (path == null || !await File(path).exists()) return;
@@ -583,6 +599,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
   void dispose() {
     VideoPlaybackGate.instance.unregister(this);
     _controller?.dispose();
+    _presetInput?.dispose();
     _aiInstructionController.dispose();
     _aiInstructionFocus.dispose();
     super.dispose();
@@ -592,6 +609,10 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final state = ref.read(clipFormProvider);
 
     if (state.localPath == null) return;
+    if (state.layoutTemplate.isVideoPreset && state.mode == ClipMode.manual &&
+        (!await _ensureAiForClips() || !mounted)) {
+      return;
+    }
     final isManual = state.mode == ClipMode.manual;
     final isSearch = state.mode == ClipMode.search;
     final hasPrecutFiles = state.segments.any(
@@ -608,10 +629,25 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
       }
     } else if (isManual) {
       if (!hasPrecutFiles) {
-        final ok =
-            _manualClipsKey.currentState?.applyFromInput(showSnack: true) ??
-            false;
-        if (!ok) return;
+        if (state.layoutTemplate.isVideoPreset) {
+          final duration = state.sourceInfo?.duration;
+          final parsed = parseManualRanges(
+            _presetRanges(state, duration ?? Duration.zero).text,
+            videoDuration: duration,
+          );
+          if (!parsed.isValid) {
+            _manualClipsKey.currentState?.applyFromInput();
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Periksa rentang waktu klip.')),
+            );
+            return;
+          }
+          ref.read(clipFormProvider.notifier).replaceSegments(parsed.segments);
+          FocusScope.of(context).unfocus();
+        } else {
+          final ok = _manualClipsKey.currentState?.applyFromInput(showSnack: true) ?? false;
+          if (!ok) return;
+        }
       }
     } else {
       if (!await _ensureAiForClips()) return;
@@ -781,6 +817,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     final showBgFill = state.ratio.needsBackgroundFillChoice;
     final isDualSplit = state.gamerLayout.mode == LayoutMode.dualSplit;
 
+    final preset = state.layoutTemplate.isVideoPreset;
     final layoutSpec = clipLayoutTemplateSpec(state.layoutTemplate);
     final captionSummary = _captionSummaryLabel(
       include: state.includeSubtitles,
@@ -794,10 +831,10 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     return Scaffold(
       backgroundColor: AppTheme.background,
       appBar: AppBar(
-        title: Text(isDualSplit ? 'Dual split' : 'Clip'),
+        title: Text(preset ? 'Preset' : isDualSplit ? 'Dual split' : 'Clip'),
         centerTitle: true,
         actions: [
-          if (widget.onPasteDriveLink != null)
+          if (!preset && widget.onPasteDriveLink != null)
             IconButton(
               tooltip: 'Google Drive',
               onPressed: widget.onPasteDriveLink,
@@ -808,7 +845,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
               onPressed: widget.onOpenEditor,
               child: const Text('Editor'),
             )
-          else
+          else if (!preset)
             TextButton(
               onPressed: widget.onPickVideo,
               child: const Text('Ganti'),
@@ -845,7 +882,13 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                 if (isDualSplit ||
                     state.layoutTemplate == ClipLayoutTemplate.duet_column)
                   const SizedBox(height: 12),
-                _VideoHero(controller: _controller, duration: duration),
+                if (preset)
+                  VideoPresetPanel(
+                    state: state, notifier: notifier,
+                    preview: ModalRoute.isCurrentOf(context) ?? true,
+                  )
+                else
+                  _VideoHero(controller: _controller, duration: duration),
                 const SizedBox(height: 8),
                 Text(
                   'Pastikan video milik Anda / berizin.',
@@ -855,6 +898,31 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                       ),
                 ),
                 const SizedBox(height: 14),
+                if (preset) ...[
+                  SizedBox(width: double.infinity, child: SegmentedButton<ClipMode>(
+                    showSelectedIcon: false,
+                    segments: const [
+                      ButtonSegment(value: ClipMode.auto, label: Text('Klip AI')),
+                      ButtonSegment(value: ClipMode.manual, label: Text('Rentang sendiri')),
+                    ],
+                    selected: {state.mode},
+                    onSelectionChanged: (m) => _onModeChanged(m.first),
+                  )),
+                  const SizedBox(height: 10),
+                  if (!isAuto)
+                    ManualClipsSection(
+                      key: _manualClipsKey, state: state, notifier: notifier,
+                      input: _presetRanges(state, duration),
+                    )
+                  else
+                    Text('AI memilih momen dari ${_fmt(processStart)} sampai ${_fmt(processEnd)}.'),
+                  const SizedBox(height: 14),
+                  Material(color: AppTheme.surface, borderRadius: KlippodUi.borderLg, child: Column(children: [
+                    _ClipSettingRow(label: 'Watermark', value: watermarkOn ? 'Aktif' : 'Off', onTap: _openWatermarkEditor),
+                    const _ClipSettingDivider(),
+                    PresetMusic(state: state, notifier: notifier, pipeline: widget.pipeline),
+                  ])),
+                ] else ...[
                 _OpusConfigCard(
                   mode: state.mode,
                   onModeChanged: (m) => _onModeChanged(m),
@@ -1002,6 +1070,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                     ],
                   ),
                 ),
+                ],
                 if (_autoFocusRamBlocked) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -1019,7 +1088,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                         processEnd.inSeconds - processStart.inSeconds,
                   ),
                 ],
-                if (hasClips && _clipsExpanded) ...[
+                if (!preset && hasClips && _clipsExpanded) ...[
                   const SizedBox(height: 14),
                   _ClipsSummary(
                     count: state.segments.length,
@@ -1049,7 +1118,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
                   const SizedBox(height: 4),
                 ],
                 KlippodOpusCta(
-                  label: 'Buat klip dalam 1 klik',
+                  label: preset ? 'Render klip' : 'Buat klip dalam 1 klik',
                   loading: false,
                   onPressed: _getClipsInOneClick,
                 ),
@@ -1066,6 +1135,7 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
     required SubtitleStyle style,
     required bool locked,
   }) {
+    if (!include) return 'Tanpa subtitle';
     if (locked) {
       for (final preset in kSubtitlePresetSpecs) {
         final match = include &&
@@ -1076,7 +1146,6 @@ class _ProjectDetailPageState extends ConsumerState<ProjectDetailPage> {
       }
       return 'Terkunci template';
     }
-    if (!include) return 'Tanpa subtitle';
     for (final preset in kSubtitlePresetSpecs) {
       if (style.captionStyle == preset.style.captionStyle &&
           style.fontKey == preset.style.fontKey &&
@@ -1549,7 +1618,9 @@ class _AiPanelState extends ConsumerState<_AiPanel> {
     final hasLocal = state.localWhisperReady;
     final String modelLabel;
     final clipModel = GroqService.normalizeClipModelId(state.selectedClipModel);
-    if (clipModel == 'cf-gemma') {
+    if(KlippodAi.instance.enabled){
+      modelLabel='Klippod AI · saldo bersama';
+    } else if (clipModel == 'cf-gemma') {
       modelLabel = 'Gemma 4 · Cloudflare';
     } else if (OpenRouterService.isOpenRouterClipModel(clipModel) && hasOpenRouter) {
       modelLabel = 'OpenRouter (hook) + Whisper cloud';
@@ -1687,7 +1758,7 @@ class _AiPanelState extends ConsumerState<_AiPanel> {
             extraRangeFractions.isEmpty) ...[
           const SizedBox(height: 8),
           Text(
-            'Maks 52 menit per proses AI. Geser rentang kalau mau fokus bagian lain.',
+            'Rentang aplikasi maks. 52 menit. Groq Free standar 30 menit audio per jam per model.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -1939,13 +2010,13 @@ class _CaptionSection extends StatelessWidget {
   }
 
   String _summary() {
+    if (!include) return 'Tanpa subtitle';
     if (locked) {
       for (final preset in kSubtitlePresetSpecs) {
         if (_presetSelected(preset)) return '${preset.title} (terkunci)';
       }
       return 'Caption terkunci template';
     }
-    if (!include) return 'Tanpa subtitle';
     for (final preset in kSubtitlePresetSpecs) {
       if (_presetSelected(preset)) return preset.title;
     }
@@ -1957,6 +2028,8 @@ class _CaptionSection extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (locked)
+          SwitchListTile(title:const Text('Tampilkan subtitle'),value:include,onChanged:(v)=>v ? onPreset('side-glow') : onWithoutSubtitle()),
         if (locked)
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),

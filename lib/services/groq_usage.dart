@@ -3,8 +3,8 @@ library;
 
 import 'package:flutter/foundation.dart';
 
-const int docAudioSecHour = 7200;
-const int docAudioSecDay = 28800;
+const int docAudioSecHour = 1800;
+const int docAudioSecDay = 7200;
 
 @immutable
 class GroqUsageInfo {
@@ -270,7 +270,7 @@ List<GroqQuotaLine> buildGroqQuotaLines(
       lines.add(GroqQuotaLine(
         label: 'Audio per jam (docs)',
         value:
-            '~${_estimateRuns(docAudioSecHour, jobSec)}× transkrip ${_fmtAudioMinutes(jobSec)} · reset ~60 menit',
+            'Free · 30 menit audio per jam',
       ));
     }
 
@@ -295,7 +295,7 @@ List<GroqQuotaLine> buildGroqQuotaLines(
       lines.add(GroqQuotaLine(
         label: 'Audio per hari (docs)',
         value:
-            '~${_estimateRuns(docAudioSecDay, jobSec)}× transkrip ${_fmtAudioMinutes(jobSec)} · reset ~24 jam',
+            'Free · 120 menit audio per hari',
       ));
     }
   }

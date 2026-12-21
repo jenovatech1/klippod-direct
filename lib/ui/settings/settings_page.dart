@@ -1,3 +1,5 @@
+import 'package:klippod/ui/klippod_credits.dart';
+import 'package:klippod/services/klippod_ai.dart';
 import 'creator_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -312,6 +314,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Pengaturan'),
+          actions:[TextButton.icon(onPressed:()=>Navigator.of(context).push(MaterialPageRoute(builder:(_)=>const CreditPage())),icon:const Icon(Icons.auto_awesome),label:const Text('Klippod AI'))],
           bottom: const TabBar(
             tabs: [
               Tab(text: 'Klip & AI'),
@@ -349,7 +352,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    hasGroq || hasGemini || state.localWhisperReady
+                    KlippodAi.instance.enabled ? 'Klippod AI aktif · saldo bersama Desktop' : hasGroq || hasGemini || state.localWhisperReady
                         ? 'Siap digunakan'
                         : 'Pilih satu untuk memakai subtitle otomatis. Klip manual bisa tanpa AI.',
                     style: Theme.of(context).textTheme.bodySmall,
@@ -357,7 +360,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   const SizedBox(height: 12),
                   _ApiKeyCard(
                     title: 'Groq API key',
-                    subtitle: 'Subtitle per kata dan pencarian momen.',
+                    subtitle: 'Free standar · 30 menit audio/jam, 120 menit/hari per model.',
                     hint: 'gsk_...',
                     controller: _groqKeyController,
                     hasKey: hasGroq,

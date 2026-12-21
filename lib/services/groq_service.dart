@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
@@ -9,6 +10,18 @@ import 'clip_plan_shards.dart';
 import 'groq_usage.dart';
 import 'openrouter_service.dart';
 import 'transcript_cleaner.dart';
+
+int? whisperRetrySeconds(http.Response r) {
+  if (r.statusCode != 429 ||
+      RegExp(
+        r'audio seconds per day|\bASD\b',
+        caseSensitive: false,
+      ).hasMatch(r.body))
+    return null;
+  final delay = double.tryParse(r.headers['retry-after'] ?? '');
+  if (delay == null || !delay.isFinite || delay < 0 || delay > 60) return null;
+  return delay.ceil().clamp(1, 60);
+}
 
 class GroqService {
   /// Transkrip & clip planning — selaras desktop Klippod (Agu 2026).
@@ -68,7 +81,7 @@ class GroqService {
 
   static String normalizeClipModelId(String? modelId) {
     final id = (modelId ?? '').trim();
-    if (id=='cf-gemma')return id;
+    if (id == 'cf-gemma') return id;
     if (id == 'qwen/qwen3.6-27b') return 'qwen/qwen3.8-27b';
     if (id.isEmpty || deprecatedClipModels.contains(id)) {
       return defaultClipPlanningModel;
@@ -93,6 +106,8 @@ class GroqService {
   static GroqModelCatalog sanitizeCatalog(GroqModelCatalog _) =>
       defaultModelCatalog();
   final http.Client _client;
+  // Keep only successful results for this provider instance, never audio or raw keys.
+  final _completed = <String, ({DateTime until, TranscriptResult result})>{};
   GroqUsageInfo? lastUsage;
   final void Function(GroqUsageInfo? usage)? onUsage;
 
@@ -116,12 +131,32 @@ class GroqService {
     String? prompt,
     void Function(double progress, String label)? onProgress,
   }) async {
+    final fileBytes = await audioFile.readAsBytes();
+    final cacheKey = sha256
+        .convert(
+          utf8.encode(
+            jsonEncode([
+              apiKey,
+              model,
+              language,
+              prompt,
+              sha256.convert(fileBytes).toString(),
+            ]),
+          ),
+        )
+        .toString();
+    final now = DateTime.now();
+    _completed.removeWhere((_, e) => !e.until.isAfter(now));
+    final cached = _completed[cacheKey];
+    if (cached != null) {
+      onProgress?.call(1, 'Memakai transkrip bagian yang sudah selesai');
+      return cached.result;
+    }
     Future<http.Response> callModel(String candidate) async {
       final uri = Uri.parse(
         'https://api.groq.com/openai/v1/audio/transcriptions',
       );
       onProgress?.call(0.05, 'Membaca file audio...');
-      final fileBytes = await audioFile.readAsBytes();
       onProgress?.call(0.35, 'Mengunggah ke Groq...');
       final fileName = audioFile.uri.pathSegments.isNotEmpty
           ? audioFile.uri.pathSegments.last
@@ -162,7 +197,25 @@ class GroqService {
     var usedModel = preferred;
     for (final candidate in chain) {
       try {
-        final res = await callModel(candidate);
+        var res = await callModel(candidate);
+        if (res.statusCode == 429) {
+          final wait = whisperRetrySeconds(res);
+          if (wait != null) {
+            onProgress?.call(
+              0.55,
+              'Kuota Groq · mencoba lagi dalam $wait detik',
+            );
+            await Future<void>.delayed(Duration(seconds: wait));
+            res = await callModel(candidate);
+          }
+          if (res.statusCode == 429) {
+            _captureUsage(res, candidate);
+            lastError = Exception(
+              '429 Kuota audio Groq tercapai. Coba lagi setelah kuota tersedia atau gunakan AI lain.',
+            );
+            continue;
+          }
+        }
         _captureUsage(res, candidate);
         if (res.statusCode >= 200 && res.statusCode < 300) {
           response = res;
@@ -228,14 +281,22 @@ class GroqService {
         .toList();
 
     if (cues.isEmpty && allWords.isNotEmpty) {
-      cues = _cuesFromWordTimings(allWords);
+      cues = cuesFromWordTimings(allWords);
     }
 
     onProgress?.call(1.0, 'Transkripsi selesai');
-    return cleanTranscriptResult(
+    final cleaned = cleanTranscriptResult(
       TranscriptResult(text: text, cues: cues),
       rawSegments: rawMaps,
     );
+    if (cleaned.cues.isNotEmpty) {
+      if (_completed.length >= 16) _completed.remove(_completed.keys.first);
+      _completed[cacheKey] = (
+        until: DateTime.now().add(const Duration(minutes: 90)),
+        result: cleaned,
+      );
+    }
+    return cleaned;
   }
 
   static List<SubtitleWordTiming> _collectWordTimings(
@@ -284,9 +345,7 @@ class GroqService {
   }
 
   /// Grup kata Whisper jadi cue (desktop: gap>0.9s / span>4.5s / count>=12).
-  static List<SubtitleCue> _cuesFromWordTimings(
-    List<SubtitleWordTiming> words,
-  ) {
+  static List<SubtitleCue> cuesFromWordTimings(List<SubtitleWordTiming> words) {
     if (words.isEmpty) return const [];
     const gapBreak = Duration(milliseconds: 900);
     const maxSpan = Duration(milliseconds: 4500);
@@ -434,7 +493,9 @@ class GroqService {
         final error = part.error;
         if (error != null) throw error;
       }
-      throw Exception('Tidak ditemukan klip yang sesuai. Coba rentang lain atau buat klip manual.');
+      throw Exception(
+        'Tidak ditemukan klip yang sesuai. Coba rentang lain atau buat klip manual.',
+      );
     }
     final keep = math.max(maxClips ?? 15, 8);
     final n = math.min(keep, merged.length);
@@ -640,8 +701,10 @@ class GroqService {
       _captureUsage(response, candidate);
       if (response.statusCode == 404 ||
           (response.statusCode == 400 &&
-            RegExp('decommission|model[_ ](not[_ ]found|unavailable)|model.*(does not exist|no longer|not supported)',
-              caseSensitive: false).hasMatch(response.body))) {
+              RegExp(
+                'decommission|model[_ ](not[_ ]found|unavailable)|model.*(does not exist|no longer|not supported)',
+                caseSensitive: false,
+              ).hasMatch(response.body))) {
         continue;
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -649,13 +712,18 @@ class GroqService {
           throw Exception('API key Groq ditolak. Periksa kunci di Pengaturan.');
         }
         if (response.statusCode == 429) {
-          throw Exception('Batas penggunaan Groq tercapai (HTTP 429). Coba lagi sebentar.');
+          throw Exception(
+            'Batas penggunaan Groq tercapai (HTTP 429). Coba lagi sebentar.',
+          );
         }
-        throw Exception('Gagal meminta klip ke Groq (HTTP ${response.statusCode}).');
+        throw Exception(
+          'Gagal meminta klip ke Groq (HTTP ${response.statusCode}).',
+        );
       }
       final json = jsonDecode(response.body) as Map<String, dynamic>;
       final content =
-          (json['choices'] as List?)?.first?['message']?['content'] as String? ??
+          (json['choices'] as List?)?.first?['message']?['content']
+              as String? ??
           '';
       return parseHookSegments(content, videoDuration);
     }

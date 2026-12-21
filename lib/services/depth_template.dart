@@ -95,6 +95,23 @@ class DepthPass {
       ...parts,
       "${current}fps=12,select='${select.join('+')}',setpts=N/(12*TB),scale=192:192[small]",
     ].join(';');
+    if (asset == 'midnight') {
+      // Only the three-second intro needs a foreground mask.
+      maskGraph = [
+        ...parts,
+        '${current}trim=duration=3,fps=12,scale=192:192[small]',
+      ].join(';');
+      parts.addAll([
+        '[$input:v]scale=$w:$h:flags=bilinear,format=gray,boxblur=3:1[m_mask]',
+        '${current}split=3[m_main][m_src][m_bgsrc]',
+        '[m_src]trim=duration=3,format=rgba[m_rgb]',
+        '[m_rgb][m_mask]alphamerge,scale=${(w*.57).round()*2}:-2[m_person]',
+        '[m_bgsrc]trim=duration=3,hue=s=0,boxblur=18:2,eq=contrast=1.25:brightness=-0.12[m_bg]',
+        "[m_bg][m_person]overlay=x='-0.35*W*(1-0.8*pow(max(0,1-t/0.38),3))':y=-0.048*H,format=rgba,fade=t=out:st=2.77:d=0.23:alpha=1[m_open]",
+        '[m_main][m_open]overlay=eof_action=pass,format=yuv420p[depth]',
+      ]);
+      return '[depth]';
+    }
     final switching = <String>['0'];
     for (int i = 1; i < moments.length; i++) {
       switching.add(
@@ -145,6 +162,19 @@ class DepthPass {
       rgb.path,
     ]);
     await runPortraitMask(rgb, status);
+    final maskInput = [
+      '-f',
+      'rawvideo',
+      '-pixel_format',
+      'gray',
+      '-video_size',
+      '192x192',
+      '-framerate',
+      '12',
+      '-i',
+      '${dir.path}/mask.gray',
+    ];
+    if (asset == 'midnight') return maskInput;
     final plate = File('${dir.path}/$asset.mp4');
     final data = await rootBundle.load('assets/html_motion/$asset.mp4');
     await plate.writeAsBytes(
@@ -158,16 +188,7 @@ class DepthPass {
       );
     }
     return [
-      '-f',
-      'rawvideo',
-      '-pixel_format',
-      'gray',
-      '-video_size',
-      '192x192',
-      '-framerate',
-      '12',
-      '-i',
-      '${dir.path}/mask.gray',
+      ...maskInput,
       '-stream_loop',
       '-1',
       '-i',

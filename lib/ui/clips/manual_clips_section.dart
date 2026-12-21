@@ -11,11 +11,13 @@ import 'package:klippod/utils/manual_ranges_parser.dart';
 class ManualClipsSection extends StatefulWidget {
   final ClipFormState state;
   final ClipFormNotifier notifier;
+  final TextEditingController? input;
 
   const ManualClipsSection({
     super.key,
     required this.state,
     required this.notifier,
+    this.input,
   });
 
   @override
@@ -55,7 +57,7 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
   void initState() {
     super.initState();
     final initialText = formatSegmentsForInput(widget.state.segments);
-    _controller = TextEditingController(
+    _controller = widget.input ?? TextEditingController(
       text: initialText.isEmpty
           ? sampleRangesFor(widget.state.sourceInfo?.duration)
           : initialText,
@@ -65,6 +67,7 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
   @override
   void didUpdateWidget(covariant ManualClipsSection oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.input != null) return;
     final nextText = formatSegmentsForInput(widget.state.segments);
     // Jangan timpa sample/user text dengan "" saat segments masih kosong.
     if (nextText.isEmpty) return;
@@ -75,7 +78,7 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    if (widget.input == null) _controller.dispose();
     super.dispose();
   }
 
@@ -100,6 +103,9 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
   @override
   Widget build(BuildContext context) {
     final duration = widget.state.sourceInfo?.duration;
+    final ready = widget.input == null
+        ? widget.state.segments.where((segment) => segment.start != null && segment.end != null).length
+        : parseManualRanges(_controller.text, videoDuration: duration).segments.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -127,7 +133,7 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      '${widget.state.segments.where((segment) => segment.start != null && segment.end != null).length} siap',
+                      '$ready siap',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: AppTheme.accentStrong,
                         fontWeight: FontWeight.w800,
@@ -165,7 +171,7 @@ class ManualClipsSectionState extends State<ManualClipsSection> {
                   ),
                 ),
                 onChanged: (_) {
-                  if (_issues.isNotEmpty) {
+                  if (widget.input != null || _issues.isNotEmpty) {
                     setState(() => _issues = const []);
                   }
                 },

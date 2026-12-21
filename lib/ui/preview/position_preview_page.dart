@@ -1,3 +1,4 @@
+import '../subtitle/subtitle_cue_editor_page.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -172,7 +173,7 @@ class _PositionPreviewPageState extends ConsumerState<PositionPreviewPage> {
     _titleCardController = TextEditingController(
       text: form.segments.isNotEmpty ? (form.segments.first.caption ?? '') : '',
     );
-    _initVideo();
+    if (!widget.clipScoped || !form.layoutTemplate.isVideoPreset) _initVideo();
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _refreshAutoFocusRamHint(),
     );
@@ -1189,6 +1190,9 @@ class _PositionPreviewPageState extends ConsumerState<PositionPreviewPage> {
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(clipFormProvider);
+    if (widget.clipScoped && state.layoutTemplate.isVideoPreset) {
+      return SubtitleCueEditorPage(onRender: _reexportActiveDraft);
+    }
     _ensureCropBase(state);
     if (_loadedPrimaryPath != state.localPath ||
         _loadedSecondaryPath != state.secondaryLocalPath) {

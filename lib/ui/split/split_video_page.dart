@@ -1,3 +1,4 @@
+import 'package:klippod/services/klippod_ai.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -333,6 +334,12 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
       final span = _duration > const Duration(minutes: 30)
           ? const Duration(minutes: 30)
           : _duration;
+      final List<ClipSegment> segs;
+      if(KlippodAi.instance.enabled){
+        segs=(await KlippodAi.instance.analyze(file,Duration.zero,span,
+          progress:(v,label)=>updateProgress(.08+v*.84,label),
+          check:(){if(stopped())throw const FormatException('Dibatalkan.');})).clips;
+      }else{
       final useLocal =
           live.localWhisperReady &&
           live.groqApiKey.trim().isEmpty &&
@@ -369,7 +376,7 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
         'Memilih momen terbaik…',
       );
       await recovery.phase('Memilih momen klip dengan AI');
-      final segs = await ai.suggestHooks(
+      segs = await ai.suggestHooks(
         transcript: transcript.toTimestampedTranscript(),
         transcriptResult: transcript,
         videoDuration: _duration,
@@ -382,6 +389,7 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
         clipDurationHint: live.aiClipDurationPreset.aiPromptHint,
         youtubeUrl: live.sourceYoutubeUrl,
       );
+      }
       creepTimer.cancel();
       if (stopped()) return;
       updateProgress(1.0, 'Selesai');

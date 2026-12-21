@@ -114,22 +114,6 @@ class AiOrchestrator {
       }
     }
 
-    if (_hasGroq(groqApiKey)) {
-      try {
-        return await groq.transcribeAudio(
-          audioFile: audioFile,
-          apiKey: groqApiKey,
-          model: groqModel,
-          requestTimeout: requestTimeout,
-          language: transcriptSourceLanguageCode(sourceLanguage),
-          prompt: promptHint,
-          onProgress: (p, label) => onProgress?.call(p, label, 'Groq'),
-        );
-      } catch (e) {
-        errors.add('Groq retry: $e');
-      }
-    }
-
     if (await localWhisper.isInstalled()) {
       if (hasCloud) {
         return runLocalFallback('AI cloud');

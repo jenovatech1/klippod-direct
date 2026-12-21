@@ -1,3 +1,4 @@
+import 'package:klippod/ui/klippod_credits.dart';
 import 'dart:io';
 import '../youtube/direct_insights.dart';
 
@@ -22,6 +23,7 @@ class HomeLandingPage extends StatelessWidget {
   final ClipFormState state;
   final VoidCallback onCreateVideo;
   final VoidCallback onOpenAutomatic;
+  final VoidCallback? onOpenPreset;
   final ValueChanged<RecentProject> onOpenProject;
   final ValueChanged<RecentProject> onDeleteProject;
   final VoidCallback onOpenPaywall;
@@ -38,6 +40,7 @@ class HomeLandingPage extends StatelessWidget {
     required this.state,
     required this.onCreateVideo,
     required this.onOpenAutomatic,
+    this.onOpenPreset,
     required this.onOpenProject,
     required this.onDeleteProject,
     required this.onOpenPaywall,
@@ -106,6 +109,17 @@ class HomeLandingPage extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 6),
+                  if (onOpenPreset != null) ...[
+                    Expanded(
+                      child: KlippodQuickTool(
+                        icon: Icons.movie_filter_rounded,
+                        label: 'Preset',
+                        color: const Color(0xFFFF8AA9),
+                        onTap: onOpenPreset!,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   Expanded(
                     child: KlippodQuickTool(
                       icon: Icons.forum_rounded,
@@ -118,6 +132,7 @@ class HomeLandingPage extends StatelessWidget {
               ),
             ),
           ),
+          const SliverToBoxAdapter(child:Padding(padding:EdgeInsets.fromLTRB(20,14,20,0),child:CreditTile())),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),

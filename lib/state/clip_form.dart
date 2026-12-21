@@ -1,4 +1,5 @@
-﻿import '../services/speech_hook.dart';
+﻿import 'package:klippod/services/klippod_ai.dart';
+import '../services/speech_hook.dart';
 import 'dart:async';
 import '../services/direct_activity.dart';
 import 'dart:io';
@@ -259,6 +260,7 @@ class ClipFormState {
   });
 
   bool get hasAnyAiKey =>
+      KlippodAi.instance.enabled ||
       groqApiKey.trim().isNotEmpty ||
       geminiApiKey.trim().isNotEmpty ||
       openrouterApiKey.trim().isNotEmpty ||
@@ -271,7 +273,7 @@ class ClipFormState {
 
   /// Template seperti Podcast Side mengunci style caption.
   bool get captionStyleLocked =>
-      clipLayoutTemplateSpec(layoutTemplate).lockCaptionStyle;
+      layoutTemplate.isVideoPreset || clipLayoutTemplateSpec(layoutTemplate).lockCaptionStyle;
 
   ClipFormState copyWith({
     Object? localPath = _clipFormNoChange,
@@ -539,10 +541,17 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
 
   /// Project Defaults terakhir yang disimpan user (null = belum pernah).
   ProjectDefaults? _cachedDefaults;
+  bool _captionsOff = false;
 
   ClipFormNotifier(this._prefs) : super(const ClipFormState()) {
     _ensureSegments(state.clipCount);
     _prefsReady = _loadPrefs();
+    KlippodAi.instance.addListener(_creditChanged);
+  }
+  void _creditChanged(){if(mounted)state=state.copyWith();}
+  @override void dispose(){
+    KlippodAi.instance.removeListener(_creditChanged);
+    super.dispose();
   }
 
   String _keepKey(String? saved, String current) {
@@ -556,6 +565,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     final dict = await _prefs.loadWordDictionary();
     final openAi = await _prefs.loadOpenAiCompatible();
     _cachedDefaults = await _defaultsStore.loadSaved();
+    _captionsOff = saved.includeSubtitles == false;
     if (!mounted) return;
     state = state.copyWith(
       wordDictionary: dict.isNotEmpty ? dict : state.wordDictionary,
@@ -848,6 +858,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       _ensureSegments(state.clipCount);
       return false;
     }
+    _captionsOff=saved.includeSubtitles==false;
     state = state.copyWith(
       localPath: path,
       sourceInfo: info,
@@ -1017,7 +1028,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
   }
 
   void toggleSubtitles(bool value) {
-    if (state.captionStyleLocked && !value) return;
+    _captionsOff = !value;
     state = state.copyWith(includeSubtitles: value);
     _prefs.saveIncludeSubtitles(value);
     _persistProject();
@@ -1092,7 +1103,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     final multiKey = manualRanges == null || manualRanges.length <= 1
         ? ''
         : '|mr:${manualRanges.map((w) => '${w.$1.inMilliseconds}-${w.$2.inMilliseconds}').join(',')}';
-    return '$path|${processFrom?.inMilliseconds ?? 0}'
+    return '$path|${KlippodAi.instance.enabled}|${processFrom?.inMilliseconds ?? 0}'
         '|${processTo?.inMilliseconds ?? 0}$multiKey'
         '|${state.subtitleTranslateTarget.name}'
         '|${state.aiClipDurationPreset.name}'
@@ -1726,7 +1737,8 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
 
     // Subtitle (preset + tune). Dikunci kalau template mengunci caption.
     var style = s.subtitleStyle;
-    var includeSubs = s.includeSubtitles;
+    var includeSubs = androidSubtitlePresetId(d.captionPresetId) != null;
+    _captionsOff = !includeSubs;
     if (!s.captionStyleLocked) {
       final presetId = androidSubtitlePresetId(d.captionPresetId);
       if (presetId == null) {
@@ -1999,7 +2011,6 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     state = state.copyWith(
       processWindowTranscript: full,
       transcriptCache: perClip,
-      includeSubtitles: true,
       autoDetectCacheKey: 'import_yt_${DateTime.now().millisecondsSinceEpoch}',
     );
     _persistProject();
@@ -2208,6 +2219,31 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     _persistProject();
   }
 
+  void selectVideoPreset(ClipLayoutTemplate preset) {
+    if (!preset.isVideoPreset) return;
+    _captionsOff = false;
+    state = state.copyWith(
+      layoutTemplate: preset,
+      mode: state.mode == ClipMode.search ? ClipMode.manual : state.mode,
+      gamerLayout: GamerLayoutConfig(
+        faceX: 0, faceY: 0,
+        autoFocusEnabled: !state.layoutTemplate.isVideoPreset || state.gamerLayout.autoFocusEnabled,
+        autoFocusMultiGridEnabled: false,
+      ),
+      ratio: RatioOption.portrait916,
+      includeSubtitles: true,
+      subtitleStyle: const SubtitleStyle(
+        textColor: Color(0xFFFFFFFF), backgroundColor: Color(0x00000000),
+        subtitleOffsetMs: 0,
+      ),
+      subtitleTranslateTarget: SubtitleTranslateTarget.auto,
+      emphasisZoom: false, speechIntro: false, titleIntroTts: false,
+      clipTitleCardEnabled: false, clipCtaEnabled: false,
+      brollInsert: false, brollAutoFill: false,
+    );
+    _persistProject();
+  }
+
   void setLayoutTemplate(ClipLayoutTemplate template) {
     final spec = clipLayoutTemplateSpec(template);
     final current = state.gamerLayout;
@@ -2236,7 +2272,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       ratio: spec.ratio,
       // Hanya timpa style saat template mengunci caption.
       subtitleStyle: lockedPreset ?? state.subtitleStyle,
-      includeSubtitles: lockedPreset == null ? state.includeSubtitles : true,
+      includeSubtitles: lockedPreset!=null && !_captionsOff ? true : state.includeSubtitles,
       emphasisZoom:
           layout.mode == LayoutMode.gamerSplit ||
               layout.mode == LayoutMode.columnSplit
@@ -2607,7 +2643,13 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       final stamped = transcript.toTimestampedTranscript();
       List<ClipSegment> hooks;
       try {
-        hooks = await aiOrchestrator.suggestHooks(
+        if (KlippodAi.instance.enabled && hasInstruction) {
+          state = state.copyWith(autoDetecting: false);
+          return 'Kosongkan arahan untuk mencari hook baru atau pilih AI pribadi.';
+        }
+        hooks = KlippodAi.instance.enabled
+            ? await KlippodAi.instance.more(transcript,excludeRanges)
+            : await aiOrchestrator.suggestHooks(
           transcript: stamped,
           transcriptResult: transcript,
           videoDuration: windowLen,
@@ -2677,7 +2719,9 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
 
       if (filtered.isEmpty) {
         state = state.copyWith(autoDetecting: false, segments: existing);
-        return 'Tidak ada momen baru';
+        return KlippodAi.instance.enabled
+            ? 'Tidak ada momen baru. Saldo tidak dipotong.'
+            : 'Tidak ada momen baru';
       }
 
       final merged = <ClipSegment>[
@@ -3378,6 +3422,11 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       }
     }
 
+    final credit=KlippodAi.instance.enabled;
+    if(credit&&(manualMultiRangeMode||hasInstruction||state.subtitleTranslateTarget!=SubtitleTranslateTarget.auto)){
+      state=state.copyWith(autoDetecting:false);
+      return 'Klippod AI memakai satu rentang, bahasa asli dan pencarian otomatis. Untuk arahan khusus, multi-rentang atau terjemahan, matikan menit AI dan pakai API key pribadi.';
+    }
     if (manualMultiRangeMode) {
       if (state.aiOutputMode == AiOutputMode.recap) {
         state = state.copyWith(autoDetecting: false);
@@ -3411,7 +3460,17 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     late TranscriptResult transcript;
     var skipTranscribe = false;
 
-    if (cacheHit && state.processWindowTranscript != null) {
+    List<ClipSegment>? creditClips;
+    if(credit){
+      final result=await KlippodAi.instance.analyze(file,audioStart,audioDuration,
+        count:clipCountBounds(state.aiClipCountPreset).max,check:_throwIfDetectCancelled,
+        progress:(p,label)=>reportTranscribe(p,label));
+      _throwIfDetectCancelled();
+      transcript=result.transcript;
+      creditClips=result.clips;
+      skipTranscribe=true;
+      state=state.copyWith(autoDetectCacheKey:cacheKey,processWindowTranscript:transcript,cachedProcessFrom:audioStart,cachedProcessTo:windowEnd);
+    }else if (cacheHit && state.processWindowTranscript != null) {
       transcript = state.processWindowTranscript!;
       skipTranscribe = true;
       reportTranscribe(1.0, 'Pakai transkripsi tersimpan');
@@ -3651,7 +3710,9 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       final cloudHint = state.groqApiKey.trim().isNotEmpty
           ? 'Groq'
           : (state.geminiApiKey.trim().isNotEmpty ? 'Gemini' : 'AI');
-      final windows = processWindows.isEmpty
+      final windows = state.groqApiKey.trim().isNotEmpty
+          ? splitProcessWindows(rangeStart:audioStart, rangeEnd:windowEnd,maxSpan:const Duration(minutes:10),overlap:Duration.zero)
+          : processWindows.isEmpty
           ? <(Duration, Duration)>[(audioStart, windowEnd)]
           : processWindows;
       final allCues = <SubtitleCue>[];
@@ -3734,6 +3795,9 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
           try {
             partResult = await transcribeOnce(audioForAsr, wSpan);
           } catch (e) {
+            if (e.toString().contains('429')) {
+              throw Exception('Kuota AI habis pada bagian ${wi+1}/${windows.length}. Analisis belum lengkap. Coba lagi dengan rentang yang sama untuk memakai hasil sementara atau pilih AI lain.');
+            }
             // Retry satu bagian yang gagal (ekstrak ulang + transcribe).
             debugPrint('Transkrip $partLabel gagal, retry: $e');
             bumpTranscribe(
@@ -3855,7 +3919,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
 
     reportGenerate(0.08, generateLabel);
 
-    if (GroqService.isOwnAiClipModel(state.selectedClipModel)) {
+    if (!credit && GroqService.isOwnAiClipModel(state.selectedClipModel)) {
       final windowLen = windowEnd > timeOffset
           ? windowEnd - timeOffset
           : (duration == Duration.zero
@@ -3887,7 +3951,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     });
     List<ClipSegment> hooks;
     try {
-      hooks = await aiOrchestrator
+      hooks = creditClips ?? await aiOrchestrator
           .suggestHooks(
             transcript: stamped,
             transcriptResult: transcript,
@@ -4569,7 +4633,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
                 (state.transcriptCache.containsKey(nextClamped.index) ||
                     (state.processWindowTranscript != null &&
                         state.cachedProcessFrom != null &&
-                        !(state.localWhisperReady &&
+                        !(!KlippodAi.instance.enabled && state.localWhisperReady &&
                             state.groqApiKey.trim().isEmpty &&
                             state.geminiApiKey.trim().isEmpty)));
             if (canPrefetchWithoutFfmpeg) {
@@ -4887,6 +4951,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         final (outputFile, renderNote) = await _withRenderAbort(
           pipeline.renderClip(
             depthAsset: renderTemplate.depthAsset,
+            preset: renderTemplate.isVideoPreset ? renderTemplate : null,
             source: sourceForRender,
             secondarySource: state.secondaryLocalPath == null
                 ? null
@@ -5338,7 +5403,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         state.cachedProcessFrom != null &&
         // Hasil Whisper lokal di jendela panjang sering drift — jangan dipakai
         // untuk burn subtitle kalau mode lokal-only; transcribe ulang per klip.
-        !(state.localWhisperReady &&
+        !(!KlippodAi.instance.enabled && state.localWhisperReady &&
             state.groqApiKey.trim().isEmpty &&
             state.geminiApiKey.trim().isEmpty)) {
       cues = _extractCuesFromProcessWindow(
@@ -5355,11 +5420,22 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         final clipDuration =
             ((seg.end ?? Duration.zero) - (seg.start ?? Duration.zero)).abs();
         if (_renderJobAborted(jobId)) return (null, null);
+        final managed = KlippodAi.instance.enabled;
+        final start = seg.start ?? Duration.zero;
+        if (managed && state.processWindowTranscript != null &&
+            state.cachedProcessFrom != null && start >= state.cachedProcessFrom! &&
+            state.cachedProcessTo != null && start + clipDuration <= state.cachedProcessTo!) {
+          // Silence within a paid transcript must not trigger another Whisper job.
+          return (null, null);
+        }
+        if (managed && state.subtitleTranslateTarget != SubtitleTranslateTarget.auto) {
+          return (null, 'Untuk terjemahan, matikan menit Klippod AI dan pilih AI pribadi.');
+        }
         final useLocal =
             state.localWhisperReady &&
             state.groqApiKey.trim().isEmpty &&
             state.geminiApiKey.trim().isEmpty;
-        final audio = await pipeline.extractAudioSegment(
+        final audio = managed ? null : await pipeline.extractAudioSegment(
           File(state.localPath!),
           start: seg.start ?? Duration.zero,
           duration: clipDuration == Duration.zero
@@ -5371,7 +5447,9 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         if (_renderJobAborted(jobId)) return (null, null);
         TranscriptResult transcript;
         try {
-          transcript = await aiOrchestrator.transcribeAudio(
+          transcript = audio == null
+            ? (await KlippodAi.instance.analyze(File(state.localPath!),start,clipDuration,count:0)).transcript
+            : await aiOrchestrator.transcribeAudio(
             audioFile: audio,
             groqApiKey: state.groqApiKey,
             geminiApiKey: state.geminiApiKey,
@@ -5379,7 +5457,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             sourceLanguage: state.sourceLanguage,
           );
         } finally {
-          if (await audio.exists()) {
+          if (audio != null && await audio.exists()) {
             await audio.delete();
           }
         }
@@ -5400,6 +5478,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
       }
     }
 
+    if (KlippodAi.instance.enabled && errorMessage != null) return (null,errorMessage);
     if ((cues == null || cues.isEmpty) &&
         seg.caption != null &&
         seg.caption!.trim().isNotEmpty) {
@@ -5821,6 +5900,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             wordTimings: c.wordTimings,
           ),
     ].where((c) => c.end > c.start).toList();
+    _captionsOff=!draft.includeSubtitles;
     state = state.copyWith(
       localPath: draft.localPath,
       secondaryLocalPath: draft.secondaryLocalPath,

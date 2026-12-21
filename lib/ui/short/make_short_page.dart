@@ -1,3 +1,4 @@
+import 'package:klippod/services/klippod_ai.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -98,7 +99,7 @@ class _MakeShortPageState extends ConsumerState<MakeShortPage> {
   bool get _isAudioOnly => _mediaKind == AudioShortMediaKind.audio;
   double get _clipSec => math.max(0, _rangeEnd - _rangeStart);
 
-  static const _captionExcluded = {kNoSubtitlePresetId, 'rounded-story'};
+  static const _captionExcluded = {'rounded-story'};
 
   List<String> get _captionPresets => kDesktopCaptionPresetIds
       .where((id) => !_captionExcluded.contains(id))
@@ -471,7 +472,7 @@ class _MakeShortPageState extends ConsumerState<MakeShortPage> {
       if (!await confirmAv1SubtitleIfNeeded(
         context,
         codecName: info.codecName,
-        includeSubtitles: true,
+        includeSubtitles: captionId!=kNoSubtitlePresetId,
       )) {
         throw Exception('Render dibatalkan (AV1 + subtitle).');
       }
@@ -568,6 +569,10 @@ class _MakeShortPageState extends ConsumerState<MakeShortPage> {
         form.localWhisperReady &&
         form.groqApiKey.trim().isEmpty &&
         form.geminiApiKey.trim().isEmpty;
+    if(KlippodAi.instance.enabled){
+      if(form.subtitleTranslateTarget!=SubtitleTranslateTarget.auto)throw const FormatException('Pilih bahasa asli untuk Klippod AI.');
+      return (await KlippodAi.instance.analyze(File(sourcePath),_secToDuration(startSec),_secToDuration(endSec-startSec),count:0,check:_checkAborted,progress:(_,label)=>_setLabel(label))).transcript;
+    }
     final audio = await pipeline.extractAudioSegment(
       File(sourcePath),
       start: _secToDuration(startSec),

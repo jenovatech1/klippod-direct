@@ -1,3 +1,5 @@
+import 'package:klippod/ui/klippod_credits.dart';
+import 'package:klippod/services/klippod_ai.dart';
 import '../moment_deck.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
@@ -59,7 +61,8 @@ class YoutubeImport {
 }
 
 class YoutubePastePage extends ConsumerStatefulWidget {
-  const YoutubePastePage({super.key, required this.url, this.loadMetadata});
+  const YoutubePastePage({super.key, required this.url, this.loadMetadata, this.fullOnly = false});
+  final bool fullOnly;
   final Future<Video> Function(String id)? loadMetadata;
   final String url;
 
@@ -77,7 +80,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   bool _needsSetup = false;
 
   String _lastPrompt = '';
-  bool _hasProvider(ClipFormState s) =>
+  bool _hasProvider(ClipFormState s) => KlippodAi.instance.enabled ||
       s.groqApiKey.trim().isNotEmpty ||
       s.geminiApiKey.trim().isNotEmpty ||
       s.openrouterApiKey.trim().isNotEmpty ||
@@ -160,6 +163,14 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   double? _progress;
   int? _encodingSession;
   List<ClipSegment> _suggestions = [];
+  bool _creditMode = KlippodAi.instance.enabled;
+  void _modeChanged() {
+    if (!mounted || _creditMode == KlippodAi.instance.enabled) return;
+    setState(() {
+      _creditMode = KlippodAi.instance.enabled;
+      _lastPrompt = '\u0000';
+    });
+  }
   final _selected = <int>{};
   bool _manual = true;
   String? _transcriptKey;
@@ -169,6 +180,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   @override
   void initState() {
     super.initState();
+    KlippodAi.instance.addListener(_modeChanged);
     _loadVideo();
   }
 
@@ -179,6 +191,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     _yt.close();
     _client.close();
     unawaited(_discardPaused());
+    KlippodAi.instance.removeListener(_modeChanged);
     _prompt.dispose();
     _manualTimes.dispose();
     super.dispose();
@@ -226,7 +239,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
         if (e is FormatException && e.message.contains('API key')) {
           _needsSetup = true;
         }
-        setState(() => _error = youtubeFailureMessage(e));
+        setState(() => _error = e.toString().contains('429') && e.toString().contains('Groq')
+          ? 'Kuota Groq tercapai. Analisis belum lengkap. Coba lagi dengan video yang sama untuk memakai hasil sementara atau pilih AI lain.'
+          : youtubeFailureMessage(e));
       }
     } finally {
       if (mounted) setState(() => _status = null);
@@ -520,7 +535,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   Future<TranscriptResult> _analyzeAudio(
     Video video,
     ClipFormState state,
-    AiOrchestrator ai,
+    AiOrchestrator ai, {void Function(List<ClipSegment>)? creditResult}
   ) async {
     final dir = await (await getTemporaryDirectory()).createTemp('yt_speech_');
     try {
@@ -546,6 +561,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       );
       final cues = <SubtitleCue>[];
       final duration = video.duration!;
+      if(creditResult!=null){
+        final result=await KlippodAi.instance.analyze(source,Duration.zero,duration,videoId:video.id.value,
+        progress:(p,label){if(mounted)_report(label,p);},check:(){if(!mounted)throw const HttpException('Dibatalkan.');});
+        creditResult(result.clips);
+        return result.transcript;
+      }
       const step = Duration(minutes: 10);
       for (var offset = Duration.zero; offset < duration; offset += step) {
         final label =
@@ -628,8 +649,10 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     final video = _video!;
     final state = ref.read(clipFormProvider);
     final ai = ref.read(aiOrchestratorProvider);
-    final prompt = _prompt.text.trim();
-    final model =
+    final credit=KlippodAi.instance.enabled&&_moment==null;
+    final prompt=credit?'':_prompt.text.trim();
+    if(credit && video.duration!>const Duration(hours:2))throw const FormatException('Klippod AI mendukung maksimal 2 jam. Pilih video lebih pendek.');
+    final model =credit?'klippod-ai':
         _moment ?? GroqService.normalizeClipModelId(state.selectedClipModel);
     final agentic = model == 'agentic-yt';
     if (agentic && state.geminiApiKey.isEmpty) {
@@ -648,7 +671,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     }
     final cf = model == 'cf-gemma';
     final one =
-        !agentic &&
+        !credit && !agentic &&
         (await const FlutterSecureStorage().read(key: 'transcribeOne')) ==
             'true';
     if (!mounted) return;
@@ -658,7 +681,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
         'Isi API key Gemini atau nonaktifkan Gemini Transcribe 1.',
       );
     }
-    final signature = YoutubeAnalysis.key([
+    final signature = credit ? 'klippod-moments-v2' : YoutubeAnalysis.key([
       model,
       one,
       video.duration!.inMilliseconds,
@@ -675,7 +698,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       state.openrouterApiKey.isNotEmpty,
     ]);
     final cacheId =
-        '${video.id.value}.${state.sourceLanguage.name}.${video.duration!.inMilliseconds}' +
+        '${credit ? "ai." : ""}${video.id.value}.${state.sourceLanguage.name}.${video.duration!.inMilliseconds}' +
         (one
             ? '.one'
             : agentic
@@ -688,8 +711,30 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       _transcriptKey = cacheId;
     }
     _transcript ??= cached.$1;
+    if(credit && refresh){
+      final transcript=_transcript;
+      if(transcript==null) throw const AiProblem('result_expired');
+      _report('Mencari hook dari transkrip tersimpan',null);
+      final fresh=await KlippodAi.instance.more(transcript,[
+        for(final c in _suggestions) (c.start!,c.end!)
+      ],count:5);
+      if(!mounted)return;
+      if(fresh.isEmpty) throw const FormatException('Tidak ada momen baru. Saldo menit tidak dipotong.');
+      setState(()=>_suggestions=[..._suggestions,...fresh]);
+      await YoutubeAnalysis.write(cacheId,signature,transcript,_suggestions);
+      return;
+    }
     if (!refresh && cached.$2.isNotEmpty) {
       _showResults(cached.$2, prompt, true);
+      return;
+    }
+    if(credit){
+      List<ClipSegment> clips=[];
+      final transcript=await _analyzeAudio(video,state,ai,creditResult:(v)=>clips=v);
+      if(!mounted)return;
+      _transcript=transcript;
+      await YoutubeAnalysis.write(cacheId,signature,transcript,clips);
+      if(mounted)_showResults(clips,prompt,false);
       return;
     }
     if (prompt.isNotEmpty && !cf && !_hasProvider(state)) {
@@ -1105,7 +1150,8 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
             ref.watch(clipFormProvider.select((s) => s.selectedClipModel))) ==
         'cf-gemma';
     final hasProvider = configured || cf;
-    final dirty = _prompt.text.trim() != _lastPrompt;
+    final managed=KlippodAi.instance.enabled && _moment==null;
+    final dirty = (managed?'':_prompt.text.trim()) != _lastPrompt;
     final manual = _manual && video != null
         ? parseManualRanges(_manualTimes.text, videoDuration: video.duration)
         : null;
@@ -1148,7 +1194,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                   ),
                 ),
               const SizedBox(height: 18),
-              if (!_busy && _resume == null) ...[
+              if (!_busy && _resume == null && widget.fullOnly)
+                FilledButton(
+                  onPressed: () => _download(full: true),
+                  child: const Text('Unduh video penuh untuk Preset'),
+                )
+              else if (!_busy && _resume == null) ...[
                 Text(
                   'Pilih bagian video',
                   style: Theme.of(context).textTheme.titleMedium,
@@ -1212,7 +1263,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                       items: const [
                         DropdownMenuItem(
                           value: 'default',
-                          child: Text('Ikuti pengaturan'),
+                          child: Text('Default · ikuti pengaturan'),
                         ),
                         DropdownMenuItem(
                           value: 'agentic-yt',
@@ -1230,8 +1281,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                               _lastPrompt = '\u0000';
                             }),
                     ),
+                  if(managed) const CreditTile(),
                   if (hasProvider) const SizedBox(height: 12),
-                  TextField(
+                  if(!managed) TextField(
                     controller: _prompt,
                     minLines: 1,
                     maxLines: 3,
@@ -1270,7 +1322,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                     ),
                   ] else if (!showResults) ...[
                     Text(
-                      'Tidak perlu mengunduh video penuh. Jika subtitle tidak tersedia, analisis bisa memakai audio.',
+                      managed?'Menit sesuai durasi audio. Maksimal 2 jam.':'Tidak perlu mengunduh video penuh. Jika subtitle tidak tersedia, analisis bisa memakai audio.',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                     const SizedBox(height: 10),
@@ -1278,7 +1330,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                       onPressed: () => _suggest(),
                       icon: const Icon(Icons.auto_awesome),
                       label: Text(
-                        _prompt.text.trim().isEmpty
+                        managed || _prompt.text.trim().isEmpty
                             ? 'Cari otomatis'
                             : 'Cari sesuai arahan',
                       ),
@@ -1295,9 +1347,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                           style: Theme.of(context).textTheme.titleSmall,
                         ),
                         TextButton(
-                          onPressed: () => _suggest(refresh: true),
-                          child: const Text('Analisis ulang'),
-                        ),
+                            onPressed: () => _suggest(refresh: true),
+                            child: Text(managed?'Cari klip lagi':'Analisis ulang'),
+                          ),
                       ],
                     ),
                     OutlinedButton.icon(icon:const Icon(Icons.swipe_vertical_rounded),label:Text('Tinjau momen · ${_selected.length} dipilih'),onPressed:()async{

@@ -37,6 +37,12 @@ void main() {
     expect(find.text('Tempel tautan'), findsOneWidget);
     expect(find.text('Dari galeri'), findsOneWidget);
     expect(find.text('Cam'), findsOneWidget);
+    await tester.tap(find.text('Preset'));
+    await tester.pumpAndSettle();
+    expect(find.text('Pilih video dari perangkat'), findsOneWidget);
+    expect(find.text('Atau tempel tautan YouTube'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
     expect(find.textContaining('langsung mulai klip'), findsNothing);
     expect(find.text('TTS'), findsNothing);
     expect(find.text('Channel saya'), findsOneWidget);
