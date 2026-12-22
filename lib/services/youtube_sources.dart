@@ -52,8 +52,9 @@ Future<StreamManifest> youtubeSources(
     if (_supports(first, source)) return first;
   } on RequestLimitExceededException {
     rethrow;
-  } on Exception {
-    // Keep the previous client as a fallback for unsupported profiles.
+  } catch (_) {
+    // Keep the previous client as a fallback for unsupported profiles
+    // (termasuk crash parser library pada manifest video bekas live).
   }
   // Penolakan "unplayable" sering sementara (cek bot per IP): jeda lalu
   // coba profil klien lain sebelum menyerah.
@@ -75,6 +76,14 @@ Future<StreamManifest> youtubeSources(
       if (!e.toString().contains('403')) rethrow;
       throw const FormatException(
         'YouTube menolak akses ke media (403). Coba lagi atau pilih video dari galeri.',
+      );
+    } on Error catch (e) {
+      if (i < attempts.length - 1) continue;
+      throw FormatException(
+        sections
+            ? 'Potongan video ini belum bisa dibaca (sering terjadi pada video bekas live). '
+                  'Pakai "Unduh video penuh" lalu potong di editor.\nDetail: $e'
+            : 'Format video dari YouTube belum didukung untuk video ini.\nDetail: $e',
       );
     }
   }
