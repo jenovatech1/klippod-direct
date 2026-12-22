@@ -55,16 +55,27 @@ Future<StreamManifest> youtubeSources(
   } on Exception {
     // Keep the previous client as a fallback for unsupported profiles.
   }
-  try {
-    return await load(
-      sections ? [YoutubeApiClient.ios] : null,
-    ).timeout(const Duration(seconds: 20));
-  } on TimeoutException {
-    throw const FormatException('YouTube terlalu lama merespons. Coba lagi.');
-  } on YoutubeExplodeException catch (e) {
-    if (!e.toString().contains('403')) rethrow;
-    throw const FormatException(
-      'YouTube menolak akses ke media (403). Coba lagi atau pilih video dari galeri.',
-    );
+  // Penolakan "unplayable" sering sementara (cek bot per IP): jeda lalu
+  // coba profil klien lain sebelum menyerah.
+  final attempts = <List<YoutubeApiClient>?>[
+    sections ? [YoutubeApiClient.ios] : null,
+    sections
+        ? [YoutubeApiClient.ios]
+        : [YoutubeApiClient.androidVr, YoutubeApiClient.tv],
+  ];
+  for (var i = 0; ; i++) {
+    try {
+      return await load(attempts[i]).timeout(const Duration(seconds: 20));
+    } on VideoUnplayableException {
+      if (i == attempts.length - 1) rethrow;
+      await Future<void>.delayed(const Duration(seconds: 2));
+    } on TimeoutException {
+      throw const FormatException('YouTube terlalu lama merespons. Coba lagi.');
+    } on YoutubeExplodeException catch (e) {
+      if (!e.toString().contains('403')) rethrow;
+      throw const FormatException(
+        'YouTube menolak akses ke media (403). Coba lagi atau pilih video dari galeri.',
+      );
+    }
   }
 }

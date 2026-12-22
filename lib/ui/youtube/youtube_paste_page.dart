@@ -225,13 +225,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     });
     try {
       await action();
-    } on VideoUnavailableException {
+    } on VideoUnavailableException catch (e) {
       _hls = null;
       if (!mounted) return;
       setState(() {
         _unavailableId = VideoId.parseVideoId(widget.url);
-        _error =
-            'Video tidak bisa diakses oleh Klippod. Periksa link dan coba buka video di YouTube tanpa login.';
+        _error = youtubeBlockedMessage(e);
       });
     } catch (e) {
       _hls = null;
@@ -253,8 +252,18 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     if (id == null) {
       throw const FormatException('Tautan video YouTube tidak valid.');
     }
-    final video = await (widget.loadMetadata?.call(id) ?? _yt.videos.get(id))
-        .timeout(const Duration(seconds: 30));
+    Future<Video> fetch() =>
+        (widget.loadMetadata?.call(id) ?? _yt.videos.get(id))
+            .timeout(const Duration(seconds: 30));
+    Video video;
+    try {
+      video = await fetch();
+    } on VideoUnavailableException {
+      if (!mounted) return;
+      _report('YouTube menahan sementara, mencoba lagi…');
+      await Future<void>.delayed(const Duration(seconds: 2));
+      video = await fetch();
+    }
     if (video.isLive || (video.duration?.inMilliseconds ?? 0) == 0) {
       throw const FormatException(
         'Pilih video yang sudah selesai ditayangkan.',
@@ -764,25 +773,40 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     }
     if (!mounted) return;
     _report('Mencari momen klip…');
-    final transcript = _transcript;
-    final hooks = transcript == null
-        ? await ai.gemini.suggestHooks(
-            special: model,
-            customPrompt: prompt,
-            transcript: '',
-            videoDuration: video.duration!,
-            apiKey: state.geminiApiKey,
-            promptMode: state.groqPromptMode,
-            engine: state.autoClipEngine,
-            clipDurationHint: state.aiClipDurationPreset.aiPromptHint,
-            youtubeUrl: video.url,
-            minClips: 1,
-            maxClips: 5,
-          )
-        : await ai.suggestHooks(
+    var transcript = _transcript;
+    List<ClipSegment>? direct;
+    if (transcript == null) {
+      try {
+        direct = await ai.gemini.suggestHooks(
+          special: model,
+          customPrompt: prompt,
+          transcript: '',
+          videoDuration: video.duration!,
+          apiKey: state.geminiApiKey,
+          promptMode: state.groqPromptMode,
+          engine: state.autoClipEngine,
+          clipDurationHint: state.aiClipDurationPreset.aiPromptHint,
+          youtubeUrl: video.url,
+          minClips: 1,
+          maxClips: 5,
+        );
+      } catch (_) {
+        if (agentic ||
+            (state.groqApiKey.isEmpty && !state.localWhisperReady)) {
+          rethrow;
+        }
+        _report('Gemini gagal membaca video, beralih ke transkrip audio…');
+        transcript = _transcript = await _analyzeAudio(video, state, ai);
+        if (!mounted) return;
+        await YoutubeAnalysis.write(cacheId, signature, transcript, []);
+        _report('Mencari momen klip…');
+      }
+    }
+    final hooks = direct ??
+        await ai.suggestHooks(
             customPrompt: prompt,
             requirePrompt: prompt.isNotEmpty,
-            transcript: transcript.toTimestampedTranscript(),
+            transcript: transcript!.toTimestampedTranscript(),
             transcriptResult: transcript,
             videoDuration: video.duration!,
             groqApiKey: state.groqApiKey,
@@ -1421,7 +1445,10 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
             ],
             if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: const TextStyle(color: AppTheme.danger)),
+              SelectableText(
+                _error!,
+                style: const TextStyle(color: AppTheme.danger),
+              ),
               if (_resume != null && !_busy) ...[
                 const SizedBox(height: 12),
                 FilledButton.icon(

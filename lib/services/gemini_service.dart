@@ -90,11 +90,26 @@ class GeminiService {
         },
     ];
 
-    final response = await _generateJson(
-      apiKey: apiKey,
-      parts: parts,
-      temperature: 0.45,
-    );
+    Map<String, dynamic> response;
+    try {
+      response = await _generateJson(
+        apiKey: apiKey,
+        parts: parts,
+        temperature: 0.45,
+      );
+    } catch (e) {
+      final s = e.toString();
+      if (normalizedYt == null || fitted.trim().isEmpty || s.contains('429')) {
+        rethrow;
+      }
+      response = await _generateJson(
+        apiKey: apiKey,
+        parts: [
+          {'text': prompt.replaceFirst(ytHint, '')},
+        ],
+        temperature: 0.45,
+      );
+    }
     final text = _extractText(response);
     return parseHookSegments(text, videoDuration);
   }
@@ -335,6 +350,7 @@ class GeminiService {
     final uri = Uri.parse(
       '$_base/models/$model:generateContent?key=${Uri.encodeComponent(apiKey)}',
     );
+    final hasVideo = parts.any((p) => p.containsKey('file_data'));
     final body = <String, dynamic>{
       'contents': [
         {'parts': parts},
@@ -342,6 +358,8 @@ class GeminiService {
       'generationConfig': {
         'temperature': temperature,
         'responseMimeType': 'application/json',
+        // Resolusi default membuat video >~45 menit melewati batas token (400).
+        if (hasVideo) 'mediaResolution': 'MEDIA_RESOLUTION_LOW',
       },
     };
     final response = await _client
@@ -356,7 +374,7 @@ class GeminiService {
         );
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception(
-        'Gemini gagal (${response.statusCode}): ${response.body}',
+        'Gemini gagal (${response.statusCode}): ${geminiErrorText(response.body)}',
       );
     }
     return jsonDecode(response.body) as Map<String, dynamic>;
@@ -631,6 +649,24 @@ class GeminiService {
     bytes.setRange(44, 44 + dataSize, pcm);
     return bytes;
   }
+}
+
+/// Pesan satu baris dari body error Gemini (JSON `{"error":{"message":...}}`).
+String geminiErrorText(String body) {
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is Map && decoded['error'] is Map) {
+      final err = decoded['error'] as Map;
+      final msg = err['message']?.toString().trim() ?? '';
+      final status = err['status']?.toString() ?? '';
+      if (msg.isNotEmpty) {
+        final text = status.isEmpty ? msg : '$status: $msg';
+        return text.replaceAll(RegExp(r'\s+'), ' ');
+      }
+    }
+  } catch (_) {}
+  final flat = body.replaceAll(RegExp(r'\s+'), ' ').trim();
+  return flat.length > 300 ? '${flat.substring(0, 300)}…' : flat;
 }
 
 final geminiServiceProvider = Provider<GeminiService>((ref) => GeminiService());

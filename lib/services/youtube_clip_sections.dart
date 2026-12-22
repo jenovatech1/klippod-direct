@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:youtube_explode_dart/youtube_explode_dart.dart'
+    show VideoUnplayableException;
 
 typedef MediaPart = ({Uri uri, Duration start, Duration end});
 
@@ -92,9 +94,17 @@ String youtubeFailureMessage(Object error) {
       error is TimeoutException) {
     return 'Koneksi ke YouTube terputus. Periksa jaringan lalu coba lagi.';
   }
+  if (error is VideoUnplayableException) return youtubeBlockedMessage(error);
   final message = error is FormatException
       ? error.message
-      : error.toString().split('\n').first.replaceFirst('Exception: ', '');
+      : error
+            .toString()
+            .replaceAll('Exception: ', '')
+            .split('\n')
+            .map((l) => l.trim())
+            .where((l) => l.isNotEmpty)
+            .take(6)
+            .join('\n');
   if (RegExp(
     r'https?://|googlevideo|videoplayback|[?&]key=|uri=',
     caseSensitive: false,
@@ -102,6 +112,21 @@ String youtubeFailureMessage(Object error) {
     return 'YouTube tidak dapat memuat video. Coba lagi sebentar.';
   }
   return message;
+}
+
+/// YouTube menolak memutar video untuk Klippod (sering cek bot per jaringan,
+/// bukan link salah). Sertakan alasan asli supaya bisa dilacak.
+String youtubeBlockedMessage(Object error) {
+  final raw = error.toString().replaceAll('Exception: ', '');
+  final reason = raw
+      .split('\n')
+      .map((l) => l.trim())
+      .where((l) => l.isNotEmpty && !RegExp(r'https?://').hasMatch(l))
+      .take(3)
+      .join(' · ');
+  return 'YouTube belum mengizinkan Klippod memutar video ini dari jaringan kamu. '
+      'Biasanya sementara: tunggu 1–2 menit lalu Coba lagi, ganti WiFi/data seluler, atau matikan VPN.'
+      '${reason.isEmpty ? '' : '\nDetail: $reason'}';
 }
 
 typedef ClipTracks = ({Uri video, Uri audio});
