@@ -947,47 +947,39 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       );
       if (!mounted || proceed != true) return;
     }
-    var options = <_YtQualityOption>[];
-    var sections = !full;
-    if (sections) {
-      try {
-        final manifest = await _sources();
-        final heights = <int, _YtQualityOption>{};
-        for (final v in manifest.hls.whereType<HlsVideoStreamInfo>()) {
-          final h = v.videoResolution.height;
-          final a = manifest.hls
-              .whereType<HlsAudioStreamInfo>()
-              .where((s) => s.tag == v.audioItag)
-              .firstOrNull;
-          if (a != null && h > 0 && h <= 1080) {
-            heights.putIfAbsent(
-              h,
-              () => _YtQualityOption(height: h, video: v, audio: a),
-            );
-          }
-        }
-        options = heights.values.toList()
-          ..sort((a, b) => b.height.compareTo(a.height));
-      } on VideoUnplayableException {
-        options = [];
-      }
-      // Potongan HLS hanya ada di profil iOS yang kadang ditolak per jaringan;
-      // profil unduh penuh sering tetap jalan, lalu klip dipotong lokal.
-      if (options.isEmpty) {
-        sections = false;
-        _report('Potongan langsung ditolak YouTube, memakai unduhan penuh…');
-      }
-    }
-    if (!sections) {
+    late final List<_YtQualityOption> options;
+    if (full) {
       options = _buildQualityOptions(await _manifest(YoutubeSource.full));
+    } else {
+      final manifest = await _sources();
+      final heights = <int, _YtQualityOption>{};
+      for (final v in manifest.hls.whereType<HlsVideoStreamInfo>()) {
+        final h = v.videoResolution.height;
+        final a = manifest.hls
+            .whereType<HlsAudioStreamInfo>()
+            .where((s) => s.tag == v.audioItag)
+            .firstOrNull;
+        if (a != null && h > 0 && h <= 1080) {
+          heights.putIfAbsent(
+            h,
+            () => _YtQualityOption(height: h, video: v, audio: a),
+          );
+        }
+      }
+      options = heights.values.toList()
+        ..sort((a, b) => b.height.compareTo(a.height));
     }
     if (options.isEmpty) {
-      throw const FormatException('Video tidak tersedia untuk diunduh.');
+      throw FormatException(
+        full
+            ? 'Video tidak tersedia untuk diunduh.'
+            : 'Potongan tidak tersedia untuk video ini. Anda bisa memilih Unduh video penuh.',
+      );
     }
     final quality = await _pickResolution(
       options,
       video.title,
-      section: sections,
+      section: !full,
       selectedDuration: ranges.fold<Duration>(
         Duration.zero,
         (sum, r) => sum + (r.end! - r.start!),
@@ -995,7 +987,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     );
     if (quality == null || !mounted) return;
     final dir = await (await getTemporaryDirectory()).createTemp('yt_import_');
-    final session = !sections
+    final session = full
         ? null
         : YoutubeSectionSession(
             YoutubeClipSections(
@@ -1043,7 +1035,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     _resume = null;
     _pausedFolder = null;
     final video = _video!;
-    final full = ranges.isEmpty;
+    final full = session == null;
     final files = session?.completed ?? <File>[];
     var handedOff = false;
     try {
@@ -1074,52 +1066,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
           _report('Menggabungkan video dan audio…');
           await _muxVideoAudio(video: vf, audio: af, output: out);
         }
-        if (full) {
-          files.add(out);
-        } else {
-          for (var i = 0; i < ranges.length; i++) {
-            final clip = ranges[i];
-            final clipOut = File(p.join(dir.path, 'clip_$i.mp4'));
-            final duration = clip.end! - clip.start!;
-            final ok = await _encodeClip(
-              [
-                '-y',
-                '-ss',
-                (clip.start!.inMilliseconds / 1000).toStringAsFixed(3),
-                '-i',
-                out.path,
-                '-t',
-                (duration.inMilliseconds / 1000).toStringAsFixed(3),
-                '-map',
-                '0:v:0',
-                '-map',
-                '0:a:0?',
-                '-c:v',
-                'libx264',
-                '-preset',
-                'ultrafast',
-                '-crf',
-                '18',
-                '-c:a',
-                'aac',
-                '-b:a',
-                '192k',
-                '-movflags',
-                '+faststart',
-                clipOut.path,
-              ],
-              duration,
-              'Memotong klip ${i + 1}/${ranges.length}…',
-            );
-            if (!ok || !await clipOut.exists() || await clipOut.length() < 2048) {
-              throw const FormatException(
-                'Klip gagal diproses. Coba kualitas lebih rendah.',
-              );
-            }
-            files.add(clipOut);
-          }
-          await out.delete();
-        }
+        files.add(out);
       } else {
         final downloader = session.downloader;
         for (var i = files.length; i < ranges.length; i++) {
