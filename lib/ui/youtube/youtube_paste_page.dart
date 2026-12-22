@@ -951,7 +951,19 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     if (full) {
       options = _buildQualityOptions(await _manifest(YoutubeSource.full));
     } else {
-      final manifest = await _sources();
+      // Potongan kadang ditolak YouTube sesaat (cek per jaringan): coba ulang
+      // tetap dengan rentang, tanpa mengunduh video penuh.
+      late StreamManifest manifest;
+      for (var attempt = 1; ; attempt++) {
+        try {
+          manifest = await _sources();
+          break;
+        } on VideoUnplayableException {
+          if (attempt >= 3) rethrow;
+          _report('YouTube menahan sementara, mencoba lagi $attempt/2…');
+          await Future<void>.delayed(const Duration(seconds: 3));
+        }
+      }
       final heights = <int, _YtQualityOption>{};
       for (final v in manifest.hls.whereType<HlsVideoStreamInfo>()) {
         final h = v.videoResolution.height;
