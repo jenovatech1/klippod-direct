@@ -185,6 +185,7 @@ class AiOrchestrator {
     String? customPrompt,
     bool requirePrompt = false,
     ({String baseUrl, String apiKey, String model})? openAiCompatible,
+    String? prefer,
   }) async {
     final errors = <String>[];
     final hasYt = normalizeYoutubeWatchUrl(youtubeUrl) != null;
@@ -262,6 +263,52 @@ class AiOrchestrator {
         transcript: src,
         videoDuration: videoDuration,
         clipDurationHint: clipDurationHint,
+      );
+    }
+
+    // Pilihan user di "Cari momen": AI ini dicoba dulu, sisanya tetap fallback.
+    if (prefer != null) {
+      final runners = <String, (bool, Future<List<ClipSegment>> Function())>{
+        'gemini': (_hasGemini(geminiApiKey), runGemini),
+        'groq': (
+          _hasGroq(groqApiKey),
+          () => groq.suggestHooks(
+            transcript: transcript,
+            videoDuration: videoDuration,
+            apiKey: groqApiKey,
+            model: OpenRouterService.isOpenRouterClipModel(groqModel)
+                ? GroqService.defaultClipPlanningModel
+                : groqModel,
+            promptMode: promptMode,
+            engine: engine,
+            clipDurationHint: clipDurationHint,
+            minClips: minClips,
+            maxClips: maxClips,
+            excludeRanges: excludeRanges,
+            customPrompt: customPrompt,
+          ),
+        ),
+        'openrouter': (_hasOpenRouter(openrouterApiKey), runOpenRouter),
+      };
+      final order = {prefer, 'gemini', 'groq', 'openrouter'};
+      for (final name in order) {
+        final runner = runners[name];
+        if (runner == null || !runner.$1) continue;
+        if (name != 'gemini' && transcript.trim().isEmpty) continue;
+        try {
+          return await runner.$2();
+        } catch (e) {
+          errors.add('${name[0].toUpperCase()}${name.substring(1)}: $e');
+        }
+      }
+      if (await localWhisper.isInstalled() || transcriptResult != null) {
+        final hooks = runLocal();
+        if (hooks.isNotEmpty) return hooks;
+      }
+      throw Exception(
+        errors.isEmpty
+            ? 'AI yang dipilih belum punya API key.'
+            : errors.join('\n'),
       );
     }
 

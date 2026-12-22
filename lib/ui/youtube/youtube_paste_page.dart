@@ -200,6 +200,16 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   String _time(Duration d) =>
       '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
+  String _defaultManualTimes(Duration duration) {
+    const presets = [(0, 15), (30, 50), (65, 85)];
+    final lines = [
+      for (final (s, e) in presets)
+        if (Duration(seconds: e) <= duration)
+          '${_time(Duration(seconds: s))} - ${_time(Duration(seconds: e))}',
+    ];
+    return lines.isEmpty ? '0:00 - ${_time(duration)}' : lines.join('\n');
+  }
+
   void _report(String status, [double? progress]) {
     if (!mounted) throw const HttpException('Dibatalkan.');
     if (_status == status &&
@@ -273,6 +283,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     if (!mounted) return;
     setState(() {
       _video = video;
+      if (_manualTimes.text.trim().isEmpty) {
+        _manualTimes.text = _defaultManualTimes(video.duration!);
+      }
     });
   });
 
@@ -661,8 +674,12 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     final credit=KlippodAi.instance.enabled&&_moment==null;
     final prompt=credit?'':_prompt.text.trim();
     if(credit && video.duration!>const Duration(hours:2))throw const FormatException('Klippod AI mendukung maksimal 2 jam. Pilih video lebih pendek.');
+    final prefer = !credit && (_moment?.startsWith('ai:') ?? false)
+        ? _moment!.substring(3)
+        : null;
     final model =credit?'klippod-ai':
-        _moment ?? GroqService.normalizeClipModelId(state.selectedClipModel);
+        (prefer == null ? _moment : null) ??
+        GroqService.normalizeClipModelId(state.selectedClipModel);
     final agentic = model == 'agentic-yt';
     if (agentic && state.geminiApiKey.isEmpty) {
       _needsSetup = true;
@@ -692,6 +709,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     }
     final signature = credit ? 'klippod-moments-v2' : YoutubeAnalysis.key([
       model,
+      if (prefer != null) prefer,
       one,
       video.duration!.inMilliseconds,
       prompt,
@@ -756,7 +774,10 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     if (!mounted) return;
     if (!agentic &&
         _transcript == null &&
-        (one || cf || state.geminiApiKey.isEmpty)) {
+        (one ||
+            cf ||
+            state.geminiApiKey.isEmpty ||
+            (prefer != null && prefer != 'gemini'))) {
       if (state.geminiApiKey.isEmpty &&
           state.groqApiKey.isEmpty &&
           !state.localWhisperReady) {
@@ -826,6 +847,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                     model: state.openAiCompatibleModel,
                   )
                 : null,
+            prefer: prefer,
           );
     final valid = hooks
         .where(
@@ -1181,6 +1203,15 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   Widget build(BuildContext context) {
     final video = _video;
     final configured = ref.watch(clipFormProvider.select(_hasProvider));
+    final keys = ref.watch(
+      clipFormProvider.select(
+        (s) => (
+          gemini: s.geminiApiKey.trim().isNotEmpty,
+          groq: s.groqApiKey.trim().isNotEmpty,
+          openrouter: s.openrouterApiKey.trim().isNotEmpty,
+        ),
+      ),
+    );
     final cf =
         (_moment ??
             ref.watch(clipFormProvider.select((s) => s.selectedClipModel))) ==
@@ -1296,16 +1327,31 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                       decoration: const InputDecoration(
                         labelText: 'Pencari momen',
                       ),
-                      items: const [
-                        DropdownMenuItem(
+                      items: [
+                        const DropdownMenuItem(
                           value: 'default',
                           child: Text('Default · ikuti pengaturan'),
                         ),
-                        DropdownMenuItem(
+                        if (keys.gemini || _moment == 'ai:gemini')
+                          const DropdownMenuItem(
+                            value: 'ai:gemini',
+                            child: Text('Gemini'),
+                          ),
+                        if (keys.groq || _moment == 'ai:groq')
+                          const DropdownMenuItem(
+                            value: 'ai:groq',
+                            child: Text('Groq'),
+                          ),
+                        if (keys.openrouter || _moment == 'ai:openrouter')
+                          const DropdownMenuItem(
+                            value: 'ai:openrouter',
+                            child: Text('OpenRouter'),
+                          ),
+                        const DropdownMenuItem(
                           value: 'agentic-yt',
                           child: Text('Gemini Agentic · video publik'),
                         ),
-                        DropdownMenuItem(
+                        const DropdownMenuItem(
                           value: 'cf-gemma',
                           child: Text('Gemma 4 · Cloudflare'),
                         ),
