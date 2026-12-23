@@ -5520,13 +5520,21 @@ class VideoPipeline {
     )) {
       throw Exception('Rentang scene berada di luar durasi video sumber.');
     }
-    final origin=seekWindow?valid.last.sourceStart:Duration.zero;
+    final minStart = valid
+        .map((s) => s.sourceStart)
+        .reduce((a, b) => a < b ? a : b);
+    final maxEnd = valid
+        .map((s) => s.sourceEnd)
+        .reduce((a, b) => a > b ? a : b);
+    final useFastSeek = seekWindow || minStart > const Duration(seconds: 2);
+    final origin = useFastSeek ? minStart : Duration.zero;
+    final windowDuration = (maxEnd - origin) + const Duration(milliseconds: 250);
     final filters = <String>[];
     final concatInputs = StringBuffer();
     for (var i = 0; i < valid.length; i++) {
       final scene = valid[i];
-      final start = _formatSeconds(scene.sourceStart-origin);
-      final end = _formatSeconds(scene.sourceEnd-origin);
+      final start = _formatSeconds(scene.sourceStart - origin);
+      final end = _formatSeconds(scene.sourceEnd - origin);
       filters.add('[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS[v$i]');
       concatInputs.write('[v$i]');
       if (info.hasAudio) {
@@ -5554,7 +5562,12 @@ class VideoPipeline {
       '-hide_banner',
       '-loglevel',
       'error',
-      if(seekWindow)...['-ss',_formatSeconds(origin),'-t',_formatSeconds(valid.last.duration)],
+      if (useFastSeek) ...[
+        '-ss',
+        _formatSeconds(origin),
+        '-t',
+        _formatSeconds(windowDuration),
+      ],
       '-i',
       source.path,
       '-filter_complex',
