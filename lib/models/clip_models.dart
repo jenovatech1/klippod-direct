@@ -147,7 +147,7 @@ enum AiOutputMode { shorts, recap }
 
 enum TranscriptSourceLanguage { auto, id, en, zh, ar, ja, ko }
 
-enum AutoFaceFocusMode { speakerAuto, twoSpeakerLock }
+enum AutoFaceFocusMode { speakerAuto, twoSpeakerLock, activeSpeaker }
 
 enum ClipTitleTemplateId {
   whiteCard,

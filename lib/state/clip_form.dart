@@ -17,6 +17,7 @@ import '../utils/gemini_links.dart';
 import '../utils/clip_suggest_prompt.dart';
 import '../utils/keyword_highlight.dart';
 import '../utils/multi_time_ranges.dart';
+import '../utils/transcript_merge.dart';
 import '../utils/transcript_search.dart';
 import '../utils/word_dictionary.dart';
 import '../utils/safe_zone.dart';
@@ -3715,7 +3716,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
           : processWindows.isEmpty
           ? <(Duration, Duration)>[(audioStart, windowEnd)]
           : processWindows;
-      final allCues = <SubtitleCue>[];
+      final windowCueSets = <TranscriptWindowCues>[];
       final textParts = <String>[];
       var effectiveEnd = audioStart;
 
@@ -3816,8 +3817,9 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         _throwIfDetectCancelled();
 
         final cueOffset = wStart - audioStart;
+        final windowCues = <SubtitleCue>[];
         for (final cue in partResult.cues) {
-          allCues.add(
+          windowCues.add(
             SubtitleCue(
               start: cueOffset + cue.start,
               end: cueOffset + cue.end,
@@ -3834,6 +3836,11 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             ),
           );
         }
+        windowCueSets.add((
+          start: cueOffset,
+          end: cueOffset + wSpan,
+          cues: windowCues,
+        ));
         if (partResult.text.trim().isNotEmpty) {
           textParts.add(partResult.text.trim());
         }
@@ -3846,12 +3853,14 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         );
       }
 
+      final allCues = mergeWindowCues(windowCueSets);
       if (allCues.isEmpty && textParts.isEmpty) {
         throw Exception('Transkripsi kosong di semua bagian.');
       }
-      allCues.sort((a, b) => a.start.compareTo(b.start));
       transcript = TranscriptResult(
-        text: textParts.join('\n'),
+        text: windowCueSets.length > 1 && allCues.isNotEmpty
+            ? allCues.map((c) => c.text.trim()).join(' ')
+            : textParts.join('\n'),
         cues: allCues,
       );
       audioDuration = effectiveEnd - audioStart;

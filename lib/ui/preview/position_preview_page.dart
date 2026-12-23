@@ -3563,21 +3563,42 @@ class _PositionPreviewPageState extends ConsumerState<PositionPreviewPage> {
         if (state.gamerLayout.autoFocusEnabled && focusAvailable)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
-            child: SegmentedButton<AutoFaceFocusMode>(
-              segments: const [
-                ButtonSegment(
-                  value: AutoFaceFocusMode.speakerAuto,
-                  label: Text('Speaker'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SegmentedButton<AutoFaceFocusMode>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: AutoFaceFocusMode.speakerAuto,
+                      label: Text('Speaker'),
+                    ),
+                    ButtonSegment(
+                      value: AutoFaceFocusMode.twoSpeakerLock,
+                      label: Text('2 speaker'),
+                    ),
+                    ButtonSegment(
+                      value: AutoFaceFocusMode.activeSpeaker,
+                      label: Text('Pembicara'),
+                    ),
+                  ],
+                  selected: {state.gamerLayout.autoFaceFocusMode},
+                  onSelectionChanged: (s) {
+                    if (s.isNotEmpty) notifier.setAutoFaceFocusMode(s.first);
+                  },
                 ),
-                ButtonSegment(
-                  value: AutoFaceFocusMode.twoSpeakerLock,
-                  label: Text('2 speaker'),
-                ),
+                if (state.gamerLayout.autoFaceFocusMode ==
+                    AutoFaceFocusMode.activeSpeaker)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Ikuti pembicara: kamera pindah ke orang yang sedang '
+                      'bicara. Kalau wajah/suara kurang jelas, otomatis '
+                      'kembali ke fokus wajah biasa.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
               ],
-              selected: {state.gamerLayout.autoFaceFocusMode},
-              onSelectionChanged: (s) {
-                if (s.isNotEmpty) notifier.setAutoFaceFocusMode(s.first);
-              },
             ),
           ),
         SwitchListTile.adaptive(

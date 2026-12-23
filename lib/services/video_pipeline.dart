@@ -377,9 +377,12 @@ class VideoPipeline {
         final clipSec = segmentDuration.inMilliseconds / 1000.0;
         List<AutoFocusTrackPoint>? podcastTrack;
         if (autoFocus?.hasSingleTrack == true) {
-          var smoothTrack = _smoothTrackForPan(autoFocus!.track, clipSec);
-          if (gamerLayout?.autoFaceFocusMode ==
-              AutoFaceFocusMode.twoSpeakerLock) {
+          var smoothTrack = autoFocus!.followsSpeaker
+              ? autoFocus.track
+              : _smoothTrackForPan(autoFocus.track, clipSec);
+          if (!autoFocus.followsSpeaker &&
+              gamerLayout?.autoFaceFocusMode ==
+                  AutoFaceFocusMode.twoSpeakerLock) {
             smoothTrack = _snapTwoSpeakerTrack(smoothTrack);
           }
           final biasX = gamerLayout?.autoFocusBiasX ?? 0.0;
@@ -412,12 +415,18 @@ class VideoPipeline {
         final clipSec = segmentDuration.inMilliseconds / 1000.0;
         final burnSubsInGraph =
             tempSubtitleFile != null && (subtitleCues?.isNotEmpty ?? false);
-        var smoothTrack = _smoothTrackForPan(autoFocus!.track, clipSec);
-        if (gamerLayout?.autoFaceFocusMode ==
-            AutoFaceFocusMode.twoSpeakerLock) {
+        final followsSpeaker = autoFocus!.followsSpeaker;
+        var smoothTrack = followsSpeaker
+            ? autoFocus.track
+            : _smoothTrackForPan(autoFocus.track, clipSec);
+        if (!followsSpeaker &&
+            gamerLayout?.autoFaceFocusMode ==
+                AutoFaceFocusMode.twoSpeakerLock) {
           smoothTrack = _snapTwoSpeakerTrack(smoothTrack);
         }
-        final renderTrack = _trackForAndroidExpr(smoothTrack);
+        final renderTrack = followsSpeaker
+            ? smoothTrack
+            : _trackForAndroidExpr(smoothTrack);
         final focusScale = autoFocus.singleFocusScale.clamp(1.0, 1.35);
         final useChunked =
             Platform.isAndroid && !_trackExpressionFitsAndroid(renderTrack);
@@ -431,6 +440,7 @@ class VideoPipeline {
             info: info,
             debug: debug,
             maxSegments: burnSubsInGraph ? 22 : _afMaxConcatSegments,
+            alignToTrack: followsSpeaker,
           );
           complexParts.addAll(spec.parts);
           currentLabel = spec.outLabel;
@@ -1326,6 +1336,70 @@ class VideoPipeline {
     return out;
   }
 
+  /// Segmen tepat di titik track (mode pembicara) supaya pindah orang tidak
+  /// tersebar ke segmen seragam. Null kalau segmen melebihi [maxSegments].
+  List<_AfCropSegment>? _afTrackAlignedSegments({
+    required List<AutoFocusTrackPoint> track,
+    required double clipDurationSec,
+    required int maxX,
+    required int maxY,
+    required int maxSegments,
+    required StringBuffer debug,
+  }) {
+    if (track.length < 2 || clipDurationSec <= 0) return null;
+    _AfCropSegment seg(double t0, double t1, {double? holdAt}) {
+      double off(double t, bool h) =>
+          _interpTrackOffset(track, holdAt ?? t, horizontal: h);
+      return _AfCropSegment(
+        t0: t0,
+        t1: t1,
+        cx0: _offsetToCropPx(off(t0, true), maxX),
+        cy0: _offsetToCropPx(off(t0, false), maxY),
+        cx1: _offsetToCropPx(off(t1, true), maxX),
+        cy1: _offsetToCropPx(off(t1, false), maxY),
+      );
+    }
+
+    final times = <double>[0];
+    for (final p in track) {
+      final t = p.t.clamp(0.0, clipDurationSec).toDouble();
+      if (t - times.last >= 0.05 && clipDurationSec - t >= 0.05) times.add(t);
+    }
+    times.add(clipDurationSec);
+    if (times.length - 1 <= maxSegments) {
+      debug.writeln('Auto Focus plan: ${times.length - 1} speaker-aligned segments');
+      return [
+        for (var i = 0; i < times.length - 1; i++) seg(times[i], times[i + 1]),
+      ];
+    }
+
+    // Terlalu banyak titik: transisi jadi potongan langsung di tengahnya.
+    final holds = <(double, double)>[];
+    for (var i = 0; i < track.length - 1; i++) {
+      final a = track[i], b = track[i + 1];
+      if (a.offsetX == b.offsetX && a.offsetY == b.offsetY && b.t > a.t) {
+        holds.add((a.t, b.t));
+      }
+    }
+    if (holds.isEmpty || holds.length > maxSegments) return null;
+    final out = <_AfCropSegment>[];
+    var start = 0.0;
+    for (var i = 0; i < holds.length; i++) {
+      final end = i == holds.length - 1
+          ? clipDurationSec
+          : ((holds[i].$2 + holds[i + 1].$1) / 2)
+                .clamp(start, clipDurationSec)
+                .toDouble();
+      final mid = (holds[i].$1 + holds[i].$2) / 2;
+      if (end - start >= 0.02) out.add(seg(start, end, holdAt: mid));
+      start = end;
+    }
+    if (out.isEmpty) return null;
+    debug.writeln('Auto Focus plan: ${out.length} speaker cut segments');
+    return out;
+  }
+
+
   String _afCropAxisExpr(int v0, int v1, double segDur) {
     if (v0 == v1 || segDur < 0.001) return '$v0';
     final delta = v1 - v0;
@@ -1342,6 +1416,7 @@ class VideoPipeline {
     required VideoSourceInfo info,
     required StringBuffer debug,
     int maxSegments = _afMaxConcatSegments,
+    bool alignToTrack = false,
   }) {
     int evenUp(int value) => value.isEven ? value : value + 1;
     double coverScale(int srcW, int srcH, int targetW, int targetH) {
@@ -1362,14 +1437,25 @@ class VideoPipeline {
     final maxX = math.max(0, curW - dims.width).toInt();
     final maxY = math.max(0, curH - dims.height).toInt();
 
-    final segments = _afUniformSmoothSegments(
-      track: track,
-      clipDurationSec: clipDurationSec,
-      maxX: maxX,
-      maxY: maxY,
-      maxSegments: maxSegments,
-      debug: debug,
-    );
+    final segments =
+        (alignToTrack
+            ? _afTrackAlignedSegments(
+                track: track,
+                clipDurationSec: clipDurationSec,
+                maxX: maxX,
+                maxY: maxY,
+                maxSegments: maxSegments,
+                debug: debug,
+              )
+            : null) ??
+        _afUniformSmoothSegments(
+          track: track,
+          clipDurationSec: clipDurationSec,
+          maxX: maxX,
+          maxY: maxY,
+          maxSegments: maxSegments,
+          debug: debug,
+        );
     final n = segments.length.clamp(1, maxSegments);
     final parts = <String>[];
     final labels = <String>[];
@@ -3468,13 +3554,28 @@ class VideoPipeline {
                             const Duration(seconds: 1))
                     .inMilliseconds /
                 1000.0;
+            final followSpeaker =
+                gamerLayout?.autoFaceFocusMode ==
+                AutoFaceFocusMode.activeSpeaker;
+            if (followSpeaker) {
+              onProgress?.call(0.06, 'Mencari siapa yang sedang bicara…');
+            }
             autoFocus = await analyzer.analyze(
               source: safe.$1,
               startSec: start,
               endSec: end,
               sourceWidth: safeInfo.width,
               sourceHeight: safeInfo.height,
+              followSpeaker: followSpeaker,
             );
+            final fallback = autoFocus.speakerFallbackReason;
+            if (followSpeaker && fallback != null) {
+              debugPrint('Ikuti pembicara → fokus wajah biasa: $fallback');
+              onProgress?.call(
+                0.08,
+                'Ikuti pembicara: $fallback — pakai fokus wajah biasa',
+              );
+            }
           } catch (e) {
             debugPrint('Auto Focus gagal (lanjut tanpa AF): $e');
             autoFocus = null;

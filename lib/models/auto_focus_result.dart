@@ -9,6 +9,9 @@ class AutoFocusFaceBox {
   final double score;
   final int trackingId;
 
+  /// Bukaan mulut relatif lebar mulut (landmark ML Kit); null kalau tidak terbaca.
+  final double? mouthOpen;
+
   const AutoFocusFaceBox({
     required this.cx,
     required this.cy,
@@ -16,6 +19,7 @@ class AutoFocusFaceBox {
     required this.h,
     required this.score,
     this.trackingId = -1,
+    this.mouthOpen,
   });
 
   double get area => w * h;
@@ -88,6 +92,12 @@ class AutoFocusResult {
   final List<AutoFocusInterval> multiFaceIntervals;
   final List<AutoFocusMultiFaceLayout> multiFaceLayouts;
 
+  /// Track berupa potongan per pembicara aktif (jangan di-smooth ulang saat render).
+  final bool followsSpeaker;
+
+  /// Diisi kalau mode "Ikuti pembicara" diminta tapi kembali ke fokus wajah biasa.
+  final String? speakerFallbackReason;
+
   const AutoFocusResult({
     this.track = const [],
     this.faceCount = 0,
@@ -95,6 +105,8 @@ class AutoFocusResult {
     this.multiFaceCoverage = 0.0,
     this.multiFaceIntervals = const [],
     this.multiFaceLayouts = const [],
+    this.followsSpeaker = false,
+    this.speakerFallbackReason,
   });
 
   bool get hasSingleTrack => track.isNotEmpty;

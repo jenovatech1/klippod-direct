@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:ffmpeg_kit_16kb/ffmpeg_kit.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../models/auto_focus_result.dart';
+import 'active_speaker_planner.dart';
 
 class AutoFocusAnalyzer {
   static const double sampleFpsNormal = 4;
@@ -21,7 +23,14 @@ class AutoFocusAnalyzer {
   static const double multiCoverageMin = 0.0;
   static const double multiMomentMinSec = 5.0;
 
+  /// Mode "Ikuti pembicara": cukup rapat untuk gerak bibir, tapi dibatasi biar render tidak lambat.
+  static const double speakerFpsTarget = 5;
+  static const double speakerFpsMin = 2.5;
+  static const int speakerMaxFramesNormal = 360;
+  static const int speakerMaxFramesLowRam = 180;
+
   final FaceDetector _detector;
+  FaceDetector? _speakerDetector;
   final bool lowRamMode;
 
   AutoFocusAnalyzer({FaceDetector? detector, this.lowRamMode = false})
@@ -43,7 +52,21 @@ class AutoFocusAnalyzer {
   int get analysisWidth =>
       lowRamMode ? analysisWidthLowRam : analysisWidthNormal;
 
-  Future<void> close() => _detector.close();
+  Future<void> close() async {
+    await _detector.close();
+    await _speakerDetector?.close();
+  }
+
+  FaceDetector get _landmarkDetector => _speakerDetector ??= FaceDetector(
+    options: FaceDetectorOptions(
+      enableContours: false,
+      enableLandmarks: true,
+      enableClassification: false,
+      enableTracking: false,
+      performanceMode: FaceDetectorMode.fast,
+      minFaceSize: 0.08,
+    ),
+  );
 
   Future<AutoFocusResult> analyze({
     required File source,
@@ -51,15 +74,30 @@ class AutoFocusAnalyzer {
     required double endSec,
     required int sourceWidth,
     required int sourceHeight,
+    bool followSpeaker = false,
   }) async {
     if (!await source.exists() || endSec <= startSec) {
       return const AutoFocusResult();
     }
     final duration = endSec - startSec;
-    final frameCount = math
-        .min(maxFrames, math.max(1, (duration * sampleFps).ceil()))
-        .toInt();
-    final width = analysisWidth;
+    String? speakerFallback;
+    var speakerMode = followSpeaker;
+    var fps = sampleFps;
+    if (speakerMode) {
+      final cap = lowRamMode ? speakerMaxFramesLowRam : speakerMaxFramesNormal;
+      fps = math.min(speakerFpsTarget, cap / duration);
+      if (fps < speakerFpsMin) {
+        speakerMode = false;
+        speakerFallback = 'klip terlalu panjang';
+        fps = sampleFps;
+      }
+    }
+    final frameCount = speakerMode
+        ? math.max(1, (duration * fps).ceil())
+        : math
+              .min(maxFrames, math.max(1, (duration * sampleFps).ceil()))
+              .toInt();
+    final width = speakerMode && !lowRamMode ? 416 : analysisWidth;
     final analysisHeight = _even(
       math.max(2, (width * sourceHeight / sourceWidth).round()).toInt(),
     );
@@ -71,6 +109,7 @@ class AutoFocusAnalyzer {
         durationSec: duration,
         frameCount: frameCount,
         analysisWidth: width,
+        fps: fps,
         dir: dir,
       );
       final frames = await dir
@@ -86,9 +125,10 @@ class AutoFocusAnalyzer {
           frames[i],
           width,
           analysisHeight,
+          withMouth: speakerMode,
         );
         samples.add(
-          _FaceSample(t: i / sampleFps, faces: _dedupeFaces(faces)),
+          _FaceSample(t: i / fps, faces: _dedupeFaces(faces)),
         );
       }
 
@@ -120,6 +160,42 @@ class AutoFocusAnalyzer {
         math.max(multiLayoutFaceCount, _dominantFaceCount(samples)),
       );
 
+      if (speakerMode) {
+        try {
+          final voiceAt = await _voiceActivity(
+            source: source,
+            startSec: startSec,
+            durationSec: duration,
+            dir: dir,
+          );
+          final plan = planActiveSpeaker(
+            samples: [
+              for (final s in samples)
+                SpeakerFrameSample(t: s.t, faces: s.faces),
+            ],
+            durationSec: duration,
+            voiceAt: voiceAt,
+          );
+          if (plan.usable) {
+            return AutoFocusResult(
+              track: _speakerTrack(
+                plan.runs,
+                durationSec: duration,
+                focusScale: single.focusScale,
+                sourceWidth: sourceWidth,
+                sourceHeight: sourceHeight,
+              ),
+              faceCount: faceCount,
+              singleFocusScale: single.focusScale,
+              followsSpeaker: true,
+            );
+          }
+          speakerFallback = plan.fallbackReason;
+        } catch (e) {
+          speakerFallback = 'analisis pembicara gagal';
+        }
+      }
+
       return AutoFocusResult(
         track: _thinTrack(single.track),
         faceCount: faceCount,
@@ -127,6 +203,7 @@ class AutoFocusAnalyzer {
         multiFaceCoverage: multiCoverage,
         multiFaceIntervals: intervals,
         multiFaceLayouts: multiLayouts,
+        speakerFallbackReason: followSpeaker ? speakerFallback : null,
       );
     } finally {
       try {
@@ -148,6 +225,7 @@ class AutoFocusAnalyzer {
     required double durationSec,
     required int frameCount,
     required int analysisWidth,
+    required double fps,
     required Directory dir,
   }) async {
     final pattern = '${dir.path}/frame_%04d.jpg';
@@ -163,7 +241,7 @@ class AutoFocusAnalyzer {
       '-i',
       source.path,
       '-vf',
-      'fps=$sampleFps,scale=$analysisWidth:-2',
+      'fps=${fps.toStringAsFixed(4)},scale=$analysisWidth:-2',
       '-frames:v',
       frameCount.toString(),
       '-q:v',
@@ -183,10 +261,12 @@ class AutoFocusAnalyzer {
   Future<List<AutoFocusFaceBox>> _detectFrame(
     File file,
     int frameW,
-    int frameH,
-  ) async {
+    int frameH, {
+    bool withMouth = false,
+  }) async {
     try {
-      final faces = await _detector.processImage(
+      final detector = withMouth ? _landmarkDetector : _detector;
+      final faces = await detector.processImage(
         InputImage.fromFilePath(file.path),
       );
       return faces
@@ -207,6 +287,7 @@ class AutoFocusAnalyzer {
               h: h,
               score: 1.0,
               trackingId: face.trackingId ?? -1,
+              mouthOpen: withMouth ? _mouthOpenness(face) : null,
             );
           })
           .where((face) => face.area >= 0.0008)
@@ -215,6 +296,123 @@ class AutoFocusAnalyzer {
       // Native ML Kit kadang throw / crash path — jangan gagalkan seluruh render.
       return const [];
     }
+  }
+
+  double? _mouthOpenness(Face face) {
+    final bottom = face.landmarks[FaceLandmarkType.bottomMouth]?.position;
+    final left = face.landmarks[FaceLandmarkType.leftMouth]?.position;
+    final right = face.landmarks[FaceLandmarkType.rightMouth]?.position;
+    if (bottom == null || left == null || right == null) return null;
+    final mouthW = left.distanceTo(right);
+    if (mouthW < 2) return null;
+    final midX = (left.x + right.x) / 2;
+    final midY = (left.y + right.y) / 2;
+    final dx = bottom.x - midX, dy = bottom.y - midY;
+    return math.sqrt(dx * dx + dy * dy) / mouthW;
+  }
+
+  /// Porsi frame audio bersuara di ±0,5 dtk sekitar t; null kalau audio tidak terbaca.
+  Future<double Function(double t)?> _voiceActivity({
+    required File source,
+    required double startSec,
+    required double durationSec,
+    required Directory dir,
+  }) async {
+    const rate = 8000;
+    const frameSec = 0.05;
+    final out = File('${dir.path}/voice.pcm');
+    final session = await FFmpegKit.executeWithArguments([
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-ss',
+      startSec.toStringAsFixed(3),
+      '-t',
+      durationSec.toStringAsFixed(3),
+      '-i',
+      source.path,
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      '$rate',
+      '-f',
+      's16le',
+      '-acodec',
+      'pcm_s16le',
+      out.path,
+    ]);
+    final rc = await session.getReturnCode();
+    if (rc == null || !rc.isValueSuccess() || !await out.exists()) return null;
+    final bytes = await out.readAsBytes();
+    final data = ByteData.sublistView(bytes);
+    final sampleCount = bytes.length ~/ 2;
+    const perFrame = 400;
+    if (sampleCount < perFrame * 10) return null;
+
+    final db = <double>[];
+    for (var start = 0; start + perFrame <= sampleCount; start += perFrame) {
+      var acc = 0.0;
+      for (var i = start; i < start + perFrame; i++) {
+        final v = data.getInt16(i * 2, Endian.little) / 32768.0;
+        acc += v * v;
+      }
+      final rms = math.sqrt(acc / perFrame);
+      db.add(rms <= 1e-6 ? -120.0 : 20 * math.log(rms) / math.ln10);
+    }
+    final sorted = [...db]..sort();
+    final floor = sorted[(sorted.length * 0.2).floor()];
+    final threshold = math.max(floor + 6, -50.0);
+    final speech = [for (final v in db) v >= threshold];
+
+    return (double t) {
+      final a = ((t - 0.5) / frameSec).floor().clamp(0, speech.length - 1);
+      final b = ((t + 0.5) / frameSec).ceil().clamp(0, speech.length - 1);
+      var on = 0;
+      for (var i = a; i <= b; i++) {
+        if (speech[i]) on++;
+      }
+      return on / (b - a + 1);
+    };
+  }
+
+  /// Track kamera per pembicara: diam di tiap rentang, transisi 0,3 dtk saat ganti.
+  List<AutoFocusTrackPoint> _speakerTrack(
+    List<SpeakerRun> runs, {
+    required double durationSec,
+    required double focusScale,
+    required int sourceWidth,
+    required int sourceHeight,
+  }) {
+    const transition = 0.3;
+    final coverZoom = _coverZoom(
+      srcW: sourceWidth,
+      srcH: sourceHeight,
+      dstW: 9,
+      dstH: 16,
+    );
+    final halfWindowX = (0.5 / (coverZoom * focusScale)).clamp(0.1, 0.5);
+    final movableHalfRange = math.max(0.001, 0.5 - halfWindowX);
+    AutoFocusTrackPoint at(double t, SpeakerRun r) => AutoFocusTrackPoint(
+      t: t,
+      offsetX: ((r.cx - 0.5) / movableHalfRange).clamp(-0.88, 0.88).toDouble(),
+      offsetY: ((r.cy - 0.45) / 0.35).clamp(-0.40, 0.40).toDouble(),
+    );
+
+    final track = <AutoFocusTrackPoint>[at(0, runs.first)];
+    for (var i = 1; i < runs.length; i++) {
+      final cut = runs[i].start;
+      final from = math.max(track.last.t + 0.01, cut - transition / 2);
+      final to = math.min(durationSec, cut + transition / 2);
+      if (to <= from) continue;
+      track.add(at(from, runs[i - 1]));
+      track.add(at(to, runs[i]));
+    }
+    if (durationSec > track.last.t + 0.01) {
+      track.add(at(durationSec, runs.last));
+    }
+    return track;
   }
 
   _TrackBuildResult _buildSinglePersonTrack(
