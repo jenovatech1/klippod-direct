@@ -214,6 +214,7 @@ class KlippodAi extends ChangeNotifier {
     JsonData? body,
     Uint8List? audio,
     String? id,
+    Map<String, String>? extraHeaders,
   }) async {
     final auth = route != 'login' && route != 'code';
     final token = _token;
@@ -224,6 +225,7 @@ class KlippodAi extends ChangeNotifier {
           : 'application/octet-stream',
       if (auth) 'Authorization': 'Bearer $token',
       if (id != null) 'Idempotency-Key': id,
+      if (extraHeaders != null) ...extraHeaders,
     };
     final url = Uri.https('klippod-ai.klippod-ai.workers.dev', '/$route');
     for (int i = 0; ; i++) {
@@ -288,11 +290,11 @@ class KlippodAi extends ChangeNotifier {
     return pcm.readAsBytes();
   }
 
-  static List<int> chunks(int ms) {
+  static List<int> chunks(int ms, {int maxChunkMs = 300000}) {
     if (ms < 1000 || ms > 7200000) throw const AiProblem('duration');
     final result = <int>[];
-    while (ms > 300000) {
-      final take = ms < 301000 ? 299000 : 300000;
+    while (ms > maxChunkMs) {
+      final take = ms < maxChunkMs + 1000 ? maxChunkMs - 1000 : maxChunkMs;
       result.add(take);
       ms -= take;
     }
@@ -306,13 +308,17 @@ class KlippodAi extends ChangeNotifier {
     Duration span, {
     String? videoId,
     int count = 5,
+    String? sourceLanguage,
+    String? subtitleLanguage,
     void Function(double, String)? progress,
     void Function()? check,
   }) async {
     if (!enabled) throw const AiProblem('login_required');
     if (running) throw const AiProblem('busy');
     if (count > 0 && span.inSeconds < 15) throw const AiProblem('duration');
-    final sizes = chunks(span.inMilliseconds);
+    final srcLang = (sourceLanguage != null && sourceLanguage != 'auto') ? sourceLanguage : '';
+    final subLang = (subtitleLanguage != null && subtitleLanguage != 'source' && subtitleLanguage != 'auto') ? subtitleLanguage : '';
+    final sizes = chunks(span.inMilliseconds, maxChunkMs: subLang.isNotEmpty ? 250000 : 300000);
     running = true;
     notifyListeners();
     Directory? dir;
@@ -322,7 +328,7 @@ class KlippodAi extends ChangeNotifier {
       String digest(String value) =>
           sha256.convert(utf8.encode(value)).toString();
       final identity =
-          '$_token|${videoId ?? [source.path, stat.size, stat.modified]}|$start|$span';
+          '$_token|${videoId ?? [source.path, stat.size, stat.modified]}|$start|$span|$srcLang|$subLang';
       final key = 'ai.resume.v2.' + digest(identity);
       final now = DateTime.now().millisecondsSinceEpoch;
       _cache.removeWhere((_, v) => v.until <= now);
@@ -372,13 +378,20 @@ class KlippodAi extends ChangeNotifier {
       await balance();
       final requiredSec = sizes
           .skip(memo['done'] as int)
-          .fold<int>(0, (a, b) => a + (b / 1000).ceil());
+          .fold<int>(0, (a, b) {
+            final base = (b / 1000).ceil();
+            return a + (subLang.isNotEmpty ? (base * 1.2).ceil().clamp(1, 300) : base);
+          });
       if (seconds! < requiredSec && !memo.containsKey('id${memo['done']}'))
         throw const AiProblem('balance');
       dir = await temporaryFolder();
       final pcm = File('${dir.path}/part.pcm');
       final ids = <String>[], words = <SubtitleWordTiming>[];
       final texts = <String>[];
+      final txHeaders = <String, String>{
+        if (srcLang.isNotEmpty) 'X-Source-Language': srcLang,
+        if (subLang.isNotEmpty) 'X-Subtitle-Language': subLang,
+      };
       int offset = 0;
       Future<JsonData> job(
         String slot,
@@ -389,7 +402,13 @@ class KlippodAi extends ChangeNotifier {
         final id = memo[slot] ??= newId();
         await save();
         try {
-          return await request(route, id: id, body: body, audio: audio);
+          return await request(
+            route,
+            id: id,
+            body: body,
+            audio: audio,
+            extraHeaders: route == 'transcribe' && txHeaders.isNotEmpty ? txHeaders : null,
+          );
         } on AiProblem catch (e) {
           if ([
             'failed',

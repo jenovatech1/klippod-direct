@@ -516,14 +516,6 @@ class _DetectCancelled implements Exception {
   const _DetectCancelled();
 }
 
-String? _videoExportTitle(ClipFormState state) {
-  final path = state.localPath;
-  if (path != null && path.isNotEmpty) {
-    return path.split(RegExp(r'[\\/]')).last;
-  }
-  return state.sourceYoutubeUrl;
-}
-
 class ClipFormNotifier extends StateNotifier<ClipFormState> {
   final PrefsService _prefs;
   final ClipDraftStore _draftStore = ClipDraftStore();
@@ -2752,53 +2744,25 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
   }
 
   Future<String?> applyOwnAiPaste(String paste) async {
-    final transcript = state.processWindowTranscript;
-    final timeOffset = state.cachedProcessFrom ?? Duration.zero;
-    final windowEnd =
-        state.cachedProcessTo ?? state.sourceInfo?.duration ?? Duration.zero;
-    if (transcript == null) {
-      return 'Transkrip belum ada. Jalankan transcribe dulu.';
-    }
-    final windowLen = windowEnd > timeOffset
-        ? windowEnd - timeOffset
-        : (state.sourceInfo?.duration ?? const Duration(minutes: 10));
-    final parsed = parseOwnAiClipPaste(paste, windowLen);
+    final videoLen = state.sourceInfo?.duration ?? const Duration(hours: 2);
+    final parsed = parseOwnAiClipPaste(paste, videoLen);
     if (!parsed.ok) return parsed.error;
-
-    var hooks = parsed.clips
-        .map(
-          (h) => h.copyWith(
-            start: (h.start ?? Duration.zero) + timeOffset,
-            end: (h.end ?? Duration.zero) + timeOffset,
-          ),
-        )
-        .toList();
+    final hooks = parsed.clips.take(10).toList();
     if (hooks.isEmpty) return 'Tidak ada clip valid.';
 
     final clipPreset = state.aiClipDurationPreset;
-    hooks = groundClipTitles(
-      extendClipsToPayoff(hooks, transcript, preset: clipPreset),
-      transcript,
-    );
-    hooks = hooks.take(10).toList();
-
-    final videoLen = state.sourceInfo?.duration;
     Duration clampToVideo(Duration value) {
-      if (videoLen == null) return value;
       if (value.isNegative) return Duration.zero;
       if (value > videoLen) return videoLen;
       return value;
     }
 
     final segments = hooks.asMap().entries.map((entry) {
-      var safeStart = entry.value.start ?? timeOffset;
-      var safeEnd = entry.value.end ?? safeStart + clipPreset.minDuration;
-      safeStart = clampToVideo(safeStart);
-      safeEnd = clampToVideo(safeEnd);
+      final safeStart = clampToVideo(entry.value.start ?? Duration.zero);
+      var safeEnd = clampToVideo(entry.value.end ?? safeStart + clipPreset.minDuration);
       if (safeEnd <= safeStart) {
         safeEnd = safeStart + const Duration(seconds: 1);
       }
-      if (safeEnd > windowEnd) safeEnd = windowEnd;
       return enrichSegmentVirality(
         entry.value.copyWith(
           index: entry.key,
@@ -3424,9 +3388,28 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     }
 
     final credit=KlippodAi.instance.enabled;
-    if(credit&&(manualMultiRangeMode||hasInstruction||state.subtitleTranslateTarget!=SubtitleTranslateTarget.auto)){
+    if(credit&&(manualMultiRangeMode||hasInstruction)){
       state=state.copyWith(autoDetecting:false);
-      return 'Klippod AI memakai satu rentang, bahasa asli dan pencarian otomatis. Untuk arahan khusus, multi-rentang atau terjemahan, matikan menit AI dan pakai API key pribadi.';
+      return 'Klippod AI memakai satu rentang dan pencarian otomatis. Untuk arahan khusus atau multi-rentang, matikan menit AI dan pakai API key pribadi.';
+    }
+    if (!credit && GroqService.isOwnAiClipModel(state.selectedClipModel)) {
+      final yt = state.sourceYoutubeUrl?.trim() ?? '';
+      if (yt.isEmpty) {
+        state = state.copyWith(autoDetecting: false);
+        return 'AI sendiri hanya untuk video dari link YouTube. Pilih model AI lain untuk file lokal.';
+      }
+      state = state.copyWith(
+        autoDetecting: false,
+        ownAiWaiting: true,
+        ownAiExportText: buildYoutubeAskPrompt(
+          duration: state.aiClipDurationPreset,
+          countLabel: state.aiClipCountPreset.rangeLabel,
+          rangeStart: audioStart,
+          rangeEnd: windowEnd > audioStart ? windowEnd : null,
+          extraPrompt: hasInstruction ? instruction : null,
+        ),
+      );
+      return null;
     }
     if (manualMultiRangeMode) {
       if (state.aiOutputMode == AiOutputMode.recap) {
@@ -3463,8 +3446,17 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
 
     List<ClipSegment>? creditClips;
     if(credit){
+      final subCode = switch (state.subtitleTranslateTarget) {
+        SubtitleTranslateTarget.auto => null,
+        SubtitleTranslateTarget.english => 'en',
+        SubtitleTranslateTarget.indonesian => 'id',
+        SubtitleTranslateTarget.chinese => 'zh',
+      };
       final result=await KlippodAi.instance.analyze(file,audioStart,audioDuration,
-        count:clipCountBounds(state.aiClipCountPreset).max,check:_throwIfDetectCancelled,
+        count:clipCountBounds(state.aiClipCountPreset).max,
+        sourceLanguage: state.sourceLanguage == TranscriptSourceLanguage.auto ? null : state.sourceLanguage.name,
+        subtitleLanguage: subCode,
+        check:_throwIfDetectCancelled,
         progress:(p,label)=>reportTranscribe(p,label));
       _throwIfDetectCancelled();
       transcript=result.transcript;
@@ -3927,27 +3919,6 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
     }
 
     reportGenerate(0.08, generateLabel);
-
-    if (!credit && GroqService.isOwnAiClipModel(state.selectedClipModel)) {
-      final windowLen = windowEnd > timeOffset
-          ? windowEnd - timeOffset
-          : (duration == Duration.zero
-                ? const Duration(minutes: 10)
-                : duration);
-      final exportText = buildOwnAiExportFile(
-        transcript: transcript.toTimestampedTranscript(),
-        clipCountRange: state.aiClipCountPreset.rangeLabel,
-        videoTitle: _videoExportTitle(state),
-        durationSeconds: windowLen.inSeconds,
-        durationHint: clipPreset.aiPromptHint,
-      );
-      state = state.copyWith(
-        autoDetecting: false,
-        ownAiWaiting: true,
-        ownAiExportText: exportText,
-      );
-      return null;
-    }
 
     final stamped = transcript.toTimestampedTranscript();
     // Jangan trim di sini — Groq shard full transcript (desktop clip-plan).
@@ -5437,9 +5408,12 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
           // Silence within a paid transcript must not trigger another Whisper job.
           return (null, null);
         }
-        if (managed && state.subtitleTranslateTarget != SubtitleTranslateTarget.auto) {
-          return (null, 'Untuk terjemahan, matikan menit Klippod AI dan pilih AI pribadi.');
-        }
+        final subCode = switch (state.subtitleTranslateTarget) {
+          SubtitleTranslateTarget.auto => null,
+          SubtitleTranslateTarget.english => 'en',
+          SubtitleTranslateTarget.indonesian => 'id',
+          SubtitleTranslateTarget.chinese => 'zh',
+        };
         final useLocal =
             state.localWhisperReady &&
             state.groqApiKey.trim().isEmpty &&
@@ -5457,7 +5431,14 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         TranscriptResult transcript;
         try {
           transcript = audio == null
-            ? (await KlippodAi.instance.analyze(File(state.localPath!),start,clipDuration,count:0)).transcript
+            ? (await KlippodAi.instance.analyze(
+                File(state.localPath!),
+                start,
+                clipDuration,
+                count: 0,
+                sourceLanguage: state.sourceLanguage == TranscriptSourceLanguage.auto ? null : state.sourceLanguage.name,
+                subtitleLanguage: subCode,
+              )).transcript
             : await aiOrchestrator.transcribeAudio(
             audioFile: audio,
             groqApiKey: state.groqApiKey,
@@ -5470,7 +5451,7 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
             await audio.delete();
           }
         }
-        if (state.subtitleTranslateTarget != SubtitleTranslateTarget.auto) {
+        if (!managed && state.subtitleTranslateTarget != SubtitleTranslateTarget.auto) {
           transcript = await aiOrchestrator.translateTranscript(
             source: transcript,
             target: state.subtitleTranslateTarget,

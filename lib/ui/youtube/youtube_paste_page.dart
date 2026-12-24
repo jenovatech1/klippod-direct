@@ -20,6 +20,8 @@ import 'package:klippod/state/clip_form.dart';
 import 'package:klippod/ui/youtube/youtube_preview.dart';
 import 'package:klippod/utils/manual_ranges_parser.dart';
 import 'package:klippod/utils/api_key_link.dart';
+import 'package:klippod/services/own_ai_clip.dart';
+import 'package:klippod/widgets/own_ai_clip_panel.dart';
 
 import 'package:ffmpeg_kit_16kb/ffmpeg_kit.dart';
 import 'package:ffmpeg_kit_16kb/return_code.dart';
@@ -1218,6 +1220,10 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
         'cf-gemma';
     final hasProvider = configured || cf;
     final managed=KlippodAi.instance.enabled && _moment==null;
+    final ownAi = !managed &&
+        GroqService.isOwnAiClipModel(
+          _moment ?? ref.watch(clipFormProvider.select((s) => s.selectedClipModel)),
+        );
     final dirty = (managed?'':_prompt.text.trim()) != _lastPrompt;
     final manual = _manual && video != null
         ? parseManualRanges(_manualTimes.text, videoDuration: video.duration)
@@ -1320,17 +1326,16 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                     ),
                   )
                 else ...[
-                  if (hasProvider)
-                    DropdownButtonFormField<String>(
+                  DropdownButtonFormField<String>(
                       initialValue: _moment ?? 'default',
                       isExpanded: true,
                       decoration: const InputDecoration(
                         labelText: 'Pencari momen',
                       ),
                       items: [
-                        const DropdownMenuItem(
+                        DropdownMenuItem(
                           value: 'default',
-                          child: Text('Default · ikuti pengaturan'),
+                          child: Text(KlippodAi.instance.enabled ? 'Klippod AI · pakai menit' : 'Default · ikuti pengaturan'),
                         ),
                         if (keys.gemini || _moment == 'ai:gemini')
                           const DropdownMenuItem(
@@ -1355,6 +1360,10 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                           value: 'cf-gemma',
                           child: Text('Gemma 4 · Cloudflare'),
                         ),
+                        const DropdownMenuItem(
+                          value: GroqService.ownAiClipModelId,
+                          child: Text('AI sendiri · Gemini di YouTube'),
+                        ),
                       ],
                       onChanged: _busy
                           ? null
@@ -1364,7 +1373,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                             }),
                     ),
                   if(managed) const CreditTile(),
-                  if (hasProvider) const SizedBox(height: 12),
+                  const SizedBox(height: 12),
                   if(!managed) TextField(
                     controller: _prompt,
                     minLines: 1,
@@ -1392,7 +1401,25 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  if (!hasProvider && _prompt.text.trim().isNotEmpty) ...[
+                  if (ownAi && !showResults) ...[
+                    OwnAiClipPanel(
+                      prompt: buildYoutubeAskPrompt(
+                        duration: ref.watch(clipFormProvider.select((s) => s.aiClipDurationPreset)),
+                        countLabel: ref.watch(clipFormProvider.select((s) => s.aiClipCountPreset)).rangeLabel,
+                        extraPrompt: _prompt.text,
+                      ),
+                      youtubeUrl: video.url,
+                      videoDuration: video.duration!,
+                      onApply: (paste) {
+                        final parsed = parseOwnAiClipPaste(paste, video.duration!);
+                        if (!parsed.ok || parsed.clips.isEmpty) {
+                          setState(() => _error = parsed.error ?? 'Tidak ada clip valid.');
+                          return;
+                        }
+                        _showResults(parsed.clips.take(10).toList(), _prompt.text.trim(), false);
+                      },
+                    ),
+                  ] else if (!hasProvider && _prompt.text.trim().isNotEmpty) ...[
                     Text(
                       'Arahan perlu API key AI. Kosongkan arahan untuk memakai subtitle yang tersedia.',
                       style: Theme.of(context).textTheme.bodySmall,

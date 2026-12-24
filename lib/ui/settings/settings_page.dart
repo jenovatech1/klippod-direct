@@ -462,7 +462,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                           ),
                         const DropdownMenuItem(
                           value: GroqService.ownAiClipModelId,
-                          child: Text('AI sendiri (ChatGPT/Claude/Gemini)'),
+                          child: Text('AI sendiri (Gemini di YouTube · khusus link YT)'),
                         ),
                       ],
                       onChanged: (value) {

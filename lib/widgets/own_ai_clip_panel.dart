@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'package:klippod/services/own_ai_clip.dart';
 import 'package:klippod/theme/app_theme.dart';
@@ -7,15 +8,15 @@ import 'package:klippod/theme/app_theme.dart';
 class OwnAiClipPanel extends StatefulWidget {
   const OwnAiClipPanel({
     super.key,
-    required this.exportText,
-    required this.exportFileName,
+    required this.prompt,
+    required this.youtubeUrl,
     required this.onApply,
     this.applying = false,
     this.videoDuration = const Duration(hours: 2),
   });
 
-  final String? exportText;
-  final String exportFileName;
+  final String? prompt;
+  final String? youtubeUrl;
   final ValueChanged<String> onApply;
   final bool applying;
   final Duration videoDuration;
@@ -34,7 +35,22 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
     super.dispose();
   }
 
-  bool get _exportReady => widget.exportText?.trim().isNotEmpty == true;
+  bool get _ready => widget.prompt?.trim().isNotEmpty == true;
+
+  Future<void> _copyPrompt() async {
+    await Clipboard.setData(ClipboardData(text: widget.prompt!));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Future<void>.delayed(const Duration(milliseconds: 1500), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  Future<void> _openYoutube() async {
+    final url = widget.youtubeUrl;
+    if (url == null || url.isEmpty) return;
+    await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -45,63 +61,57 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: _exportReady
+        color: _ready
             ? AppTheme.accentStrong.withValues(alpha: 0.08)
             : AppTheme.surfaceRaised,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: _exportReady ? AppTheme.accentStrong.withValues(alpha: 0.35) : AppTheme.separator,
+          color: _ready ? AppTheme.accentStrong.withValues(alpha: 0.35) : AppTheme.separator,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Clip dengan AI sendiri',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _exportReady
-                      ? AppTheme.accentStrong.withValues(alpha: 0.15)
-                      : AppTheme.surfaceRaised,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  _exportReady ? 'Transkrip siap' : 'Menunggu transcribe',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: _exportReady ? AppTheme.accentStrong : Colors.white54,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
+          Text(
+            'Clip dengan AI sendiri (Gemini di YouTube)',
+            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 6),
           Text(
-            'KlipPod transcribe. ChatGPT / Claude / Gemini kamu pilih momen.',
+            '1. Copy prompt  2. Buka video di YouTube, ketuk ikon Gemini (Tanya), tempel prompt  3. Copy jawabannya, paste di bawah.',
             style: theme.textTheme.bodySmall?.copyWith(color: Colors.white54),
           ),
+          if (_ready) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.black26,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: SelectableText(
+                widget.prompt!,
+                style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace', color: Colors.white70),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
-          FilledButton.tonalIcon(
-            onPressed: _exportReady
-                ? () async {
-                    await Clipboard.setData(
-                      ClipboardData(text: widget.exportText!),
-                    );
-                    setState(() => _copied = true);
-                    Future<void>.delayed(const Duration(milliseconds: 1500), () {
-                      if (mounted) setState(() => _copied = false);
-                    });
-                  }
-                : null,
-            icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
-            label: Text(_copied ? 'Tersalin' : 'Copy ke chat'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.tonalIcon(
+                onPressed: _ready ? _copyPrompt : null,
+                icon: Icon(_copied ? Icons.check_rounded : Icons.copy_rounded),
+                label: Text(_copied ? 'Tersalin' : 'Copy prompt'),
+              ),
+              OutlinedButton.icon(
+                onPressed: (widget.youtubeUrl?.isNotEmpty ?? false) ? _openYoutube : null,
+                icon: const Icon(Icons.open_in_new_rounded),
+                label: const Text('Buka di YouTube'),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           TextField(
@@ -110,7 +120,7 @@ class _OwnAiClipPanelState extends State<OwnAiClipPanel> {
             maxLines: 6,
             style: theme.textTheme.bodySmall?.copyWith(fontFamily: 'monospace'),
             decoration: const InputDecoration(
-              labelText: 'Paste balasan AI',
+              labelText: 'Paste balasan Gemini',
               border: OutlineInputBorder(),
             ),
           ),

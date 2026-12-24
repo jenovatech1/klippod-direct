@@ -570,8 +570,22 @@ class _MakeShortPageState extends ConsumerState<MakeShortPage> {
         form.groqApiKey.trim().isEmpty &&
         form.geminiApiKey.trim().isEmpty;
     if(KlippodAi.instance.enabled){
-      if(form.subtitleTranslateTarget!=SubtitleTranslateTarget.auto)throw const FormatException('Pilih bahasa asli untuk Klippod AI.');
-      return (await KlippodAi.instance.analyze(File(sourcePath),_secToDuration(startSec),_secToDuration(endSec-startSec),count:0,check:_checkAborted,progress:(_,label)=>_setLabel(label))).transcript;
+      final subCode = switch (form.subtitleTranslateTarget) {
+        SubtitleTranslateTarget.auto => null,
+        SubtitleTranslateTarget.english => 'en',
+        SubtitleTranslateTarget.indonesian => 'id',
+        SubtitleTranslateTarget.chinese => 'zh',
+      };
+      return (await KlippodAi.instance.analyze(
+        File(sourcePath),
+        _secToDuration(startSec),
+        _secToDuration(endSec-startSec),
+        count:0,
+        sourceLanguage: form.sourceLanguage == TranscriptSourceLanguage.auto ? null : form.sourceLanguage.name,
+        subtitleLanguage: subCode,
+        check:_checkAborted,
+        progress:(_,label)=>_setLabel(label),
+      )).transcript;
     }
     final audio = await pipeline.extractAudioSegment(
       File(sourcePath),

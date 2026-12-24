@@ -1625,7 +1625,7 @@ class _AiPanelState extends ConsumerState<_AiPanel> {
     } else if (OpenRouterService.isOpenRouterClipModel(clipModel) && hasOpenRouter) {
       modelLabel = 'OpenRouter (hook) + Whisper cloud';
     } else if (GroqService.isOwnAiClipModel(clipModel)) {
-      modelLabel = 'AI sendiri + Whisper';
+      modelLabel = 'AI sendiri · Gemini YouTube';
     } else if (hasGroq && hasGemini) {
       modelLabel = 'Groq + Gemini';
     } else if (hasGemini) {

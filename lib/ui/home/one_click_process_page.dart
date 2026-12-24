@@ -20,7 +20,6 @@ import 'package:klippod/utils/device_memory.dart';
 import 'package:klippod/utils/tiktok_caption.dart';
 import 'package:klippod/widgets/player_page.dart';
 import 'package:klippod/widgets/own_ai_clip_panel.dart';
-import 'package:klippod/services/own_ai_clip.dart';
 
 enum OneClickPhase {
   transcribing,
@@ -567,16 +566,12 @@ class _OneClickProcessPageState extends ConsumerState<OneClickProcessPage> {
                         if (_phase == OneClickPhase.ownAi) ...[
                           const SizedBox(height: 16),
                           OwnAiClipPanel(
-                            exportText: ref
+                            prompt: ref
                                 .watch(clipFormProvider)
                                 .ownAiExportText,
-                            exportFileName: ownAiExportFileName(
-                              ref
-                                  .watch(clipFormProvider)
-                                  .localPath
-                                  ?.split(RegExp(r'[\\/]'))
-                                  .last,
-                            ),
+                            youtubeUrl: ref
+                                .watch(clipFormProvider)
+                                .sourceYoutubeUrl,
                             videoDuration:
                                 ref
                                     .watch(clipFormProvider)
