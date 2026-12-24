@@ -28,7 +28,7 @@ class ClipInspect extends StatefulWidget {
 
 class _Inspect extends State<ClipInspect> {
   double duration = 0;
-  String brief = '', caption = '', stage = 'Membaca video…';
+  String stage = 'Membaca video…';
   List<String> report = [];
   String get file => widget.job.outputPath!;
   @override
@@ -160,9 +160,6 @@ class _Inspect extends State<ClipInspect> {
 
   @override
   Widget build(BuildContext context) {
-    final min = campaignSeconds(brief),
-        tags = campaignTags(brief),
-        actual = campaignTags(caption);
     return Scaffold(
       appBar: AppBar(title: const Text('Cek sebelum posting')),
       body: ListView(
@@ -193,44 +190,6 @@ class _Inspect extends State<ClipInspect> {
           const Text(
             'Sampel video hingga 3 menit. Pastikan kembali wajah, teks dan konteks.',
             style: TextStyle(fontSize: 12, color: Colors.grey),
-          ),
-          const Divider(height: 38),
-          Text(
-            'Syarat campaign',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            maxLines: 3,
-            onChanged: (v) => setState(() => brief = v),
-            decoration: const InputDecoration(
-              labelText: 'Syarat wajib',
-              hintText: 'Minimal 30 detik #brand @akun',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            maxLines: 3,
-            onChanged: (v) => setState(() => caption = v),
-            decoration: const InputDecoration(
-              labelText: 'Caption yang akan diposting',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (min > 0)
-            Text(
-              '${duration <= 0
-                  ? "Belum terukur"
-                  : duration >= min
-                  ? "✓"
-                  : "⚠"} Minimal $min detik',
-            ),
-          for (final tag in tags)
-            Text('${actual.contains(tag) ? "✓" : "⚠ Belum ada"} $tag'),
-          const Text(
-            'Cek manual · tenggat, watermark, izin sumber dan syarat lainnya.',
           ),
         ],
       ),

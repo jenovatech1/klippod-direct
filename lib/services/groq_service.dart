@@ -951,15 +951,25 @@ List<ClipSegment> parseHookSegments(String content, Duration videoDuration) {
     final item = list[i];
     if (item is! Map) continue;
     final map = Map<String, dynamic>.from(item);
-    final startSec = _hookSeconds(map['start_time'] ?? map['start']);
-    final endSec = _hookSeconds(map['end_time'] ?? map['end']);
+    final startSec = _hookSeconds(
+      map['start_time'] ?? map['startTime'] ?? map['starttime'] ?? map['start'],
+    );
+    final endSec = _hookSeconds(
+      map['end_time'] ?? map['endTime'] ?? map['endtime'] ?? map['end'],
+    );
     if (startSec == null || endSec == null || endSec <= startSec) continue;
     final cappedEnd = maxSec > 0 ? math.min(endSec, maxSec.toDouble()) : endSec;
     final cappedStart = maxSec > 0
         ? startSec.clamp(0, maxSec.toDouble())
         : math.max(0, startSec);
     if (cappedEnd <= cappedStart) continue;
-    final reason = (map['hook_text'] ?? map['reason'] ?? map['caption'] ?? '')
+    final reason = (map['hook_text'] ??
+            map['hookText'] ??
+            map['hooktext'] ??
+            map['title'] ??
+            map['reason'] ??
+            map['caption'] ??
+            '')
         .toString()
         .trim();
     final scoreRaw = map['score'] ?? map['hookScore'];
