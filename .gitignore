@@ -48,6 +48,7 @@ app.*.map.json
 # File uji / build lokal
 tmp_test/
 *.mp4
+!/assets/presets/timothy-raymond.mp4
 *.aab
 
 # Signing & secrets (jangan commit)

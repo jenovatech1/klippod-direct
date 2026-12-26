@@ -1,3 +1,8 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../services/groq_service.dart';
+import '../../services/gemini_service.dart';
+import '../../services/ai_orchestrator.dart';
+import '../../services/klippod_ai.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../utils/file_picker_guard.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +25,7 @@ const _items = [
     ClipLayoutTemplate.raymondCut,
     'Raymond Cut',
     'raymond',
-    'Teks muncul di tengah lalu bergeser ke samping saat kamera mendekati wajah.',
+    'Pembicara di depan B-roll sesuai topik, lalu diagram dan teks mengikuti ucapan. Tanpa stok yang cocok, latar memakai animasi grid.',
   ),
 ];
 
@@ -102,6 +107,36 @@ class VideoPresetPanel extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
+        if (!KlippodAi.instance.enabled &&
+            state.groqApiKey.trim().isEmpty &&
+            state.geminiApiKey.trim().isEmpty &&
+            !state.localWhisperReady)
+          const _PresetSetup()
+        else
+          const Text(
+            '✓ Hapus latar bawaan  ·  Transkripsi tersedia',
+            style: TextStyle(color: AppTheme.success, fontSize: 12),
+          ),
+        const SizedBox(height: 10),
+        if (current.$1 == ClipLayoutTemplate.raymondCut && state.hasAnyAiKey)
+          if (state.hasStockApiKey)
+            const Text(
+              'B-roll otomatis · API key stok tersimpan',
+              style: TextStyle(fontSize: 12),
+            )
+          else
+            ExpansionTile(
+              title: const Text(
+                'Pakai grid bawaan · Tambah B-roll otomatis',
+                style: TextStyle(fontSize: 13),
+              ),
+              children: [
+                const Text(
+                  'Opsional. Simpan key Pixabay untuk mencari video sesuai topik.',
+                ),
+                _StockKeyField(save: notifier.setPixabayApiKey),
+              ],
+            ),
         if (preview)
           SizedBox(
             height: MediaQuery.sizeOf(context).height.clamp(560, 940) * .34,
@@ -125,6 +160,165 @@ class VideoPresetPanel extends StatelessWidget {
       ],
     );
   }
+}
+
+class _StockKeyField extends StatefulWidget {
+  const _StockKeyField({required this.save});
+  final ValueChanged<String> save;
+  @override
+  State<_StockKeyField> createState() => _StockKeyFieldState();
+}
+
+class _StockKeyFieldState extends State<_StockKeyField> {
+  final controller = TextEditingController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  void save() {
+    final value = controller.text.trim();
+    if (value.isNotEmpty) widget.save(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    obscureText: true,
+    autocorrect: false,
+    enableSuggestions: false,
+    decoration: InputDecoration(
+      hintText: 'API key Pixabay',
+      suffixIcon: TextButton(onPressed: save, child: const Text('Simpan')),
+    ),
+    textInputAction: TextInputAction.done,
+    onSubmitted: (_) => save(),
+  );
+}
+
+class _PresetSetup extends ConsumerStatefulWidget {
+  const _PresetSetup();
+  @override
+  ConsumerState<_PresetSetup> createState() => _PresetSetupState();
+}
+
+class _PresetSetupState extends ConsumerState<_PresetSetup> {
+  final keyInput = TextEditingController();
+  bool busy = false;
+  double? progress;
+  String? error;
+  @override
+  void dispose() {
+    keyInput.dispose();
+    super.dispose();
+  }
+
+  Future<void> setup(bool local) async {
+    if (busy) return;
+    final form = ref.read(clipFormProvider.notifier);
+    setState(() {
+      busy = true;
+      error = null;
+      if (local) progress = 0;
+    });
+    try {
+      if (local) {
+        await ref
+            .read(aiOrchestratorProvider)
+            .localWhisper
+            .install(
+              onProgress: (p, _) {
+                if (mounted && (p * 100).floor() != (progress! * 100).floor())
+                  setState(() => progress = p);
+              },
+            );
+        if (mounted) await form.refreshLocalWhisperStatus();
+      } else {
+        final value = keyInput.text.trim();
+        if (value.isEmpty) {
+          setState(() => error = 'Isi API key Groq dulu.');
+          return;
+        }
+        final groq = ref.read(groqServiceProvider);
+        await groq.verifyApiKey(apiKey: value);
+        if (!mounted) return;
+        form.setGroqApiKey(value);
+        await form.refreshAiProviders(
+          groqService: groq,
+          geminiService: ref.read(geminiServiceProvider),
+        );
+      }
+    } catch (_) {
+      if (mounted)
+        setState(
+          () => error = local
+              ? 'Unduhan gagal. Periksa koneksi dan ruang kosong.'
+              : 'Verifikasi gagal. Periksa API key Groq dan koneksi.',
+        );
+    } finally {
+      if (mounted)
+        setState(() {
+          busy = false;
+          progress = null;
+        });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Siapkan transkripsi',
+            style: TextStyle(fontWeight: FontWeight.w700),
+          ),
+          const Text(
+            'Hapus latar sudah bawaan. Pilih satu cara untuk membaca ucapan.',
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: keyInput,
+                  enabled: !busy,
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    hintText: 'API key Groq',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: busy ? null : () => setup(false),
+                child: Text(busy && progress == null ? 'Memeriksa…' : 'Simpan'),
+              ),
+            ],
+          ),
+          TextButton.icon(
+            onPressed: busy ? null : () => setup(true),
+            icon: const Icon(Icons.download_outlined),
+            label: Text(
+              progress == null
+                  ? 'Unduh Whisper lokal · 142 MB'
+                  : 'Mengunduh ${(progress! * 100).floor()}%',
+            ),
+          ),
+          if (error != null)
+            Text(
+              error!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Demo extends StatefulWidget {

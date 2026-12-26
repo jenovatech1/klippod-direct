@@ -1488,7 +1488,7 @@ class PrefsService {
         layoutTemplate: usablePath == null
             ? null
             : _parseEnum<ClipLayoutTemplate>(
-                    projectMap?['layoutTemplate'] as String?,
+                    savedLayoutTemplateName(projectMap?['layoutTemplate'] as String?),
                     ClipLayoutTemplate.values,
                   ) ??
                   _inferLayoutTemplate(gamerLayout),

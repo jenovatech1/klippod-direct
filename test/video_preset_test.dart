@@ -87,19 +87,33 @@ void main() {
     expect(find.text('Render klip'), findsOneWidget);
     expect(find.text('Template'), findsNothing);
     expect(find.text('Editor'), findsNothing);
+    expect(find.text('Siapkan transkripsi'), findsOneWidget);
+    expect(find.text('Unduh Whisper lokal · 142 MB'), findsOneWidget);
+    await tester.drag(find.text('Siapkan transkripsi'), const Offset(0, -320));
+    await tester.pumpAndSettle();
+    final ranges = find.descendant(
+      of: find.byType(ManualClipsSection),
+      matching: find.byType(TextField),
+    );
     expect(
-      tester
-          .widget<TextField>(find.byType(TextField).first)
-          .controller!
-          .text
-          .split('\n'),
+      tester.widget<TextField>(ranges.first).controller!.text.split('\n'),
       hasLength(3),
     );
-    await tester.enterText(find.byType(TextField).first, '0:01 - 0:05');
+    await tester.enterText(ranges.first, '0:01 - 0:05');
+    await tester.pumpAndSettle();
+    await tester.drag(ranges.first, const Offset(0, 420));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Raymond Cut'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Raymond Cut'));
     await tester.pumpAndSettle();
     expect(form.state.layoutTemplate, ClipLayoutTemplate.raymondCut);
-    expect(find.text('0:01 - 0:05'), findsOneWidget);
+    await tester.drag(find.text('Siapkan transkripsi'), const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(ranges.first).controller!.text,
+      '0:01 - 0:05',
+    );
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
@@ -114,6 +128,43 @@ void main() {
     AppleMixSegIn(start: 1.5, end: 3.1, text: 'kita mulai sekarang'),
     AppleMixSegIn(start: 3.1, end: 5, text: 'dari yang paling sederhana'),
   ];
+  test('Raymond uses a short mask and only inserts spoken excerpts', () {
+    final plan = VideoPresetPlan(ClipLayoutTemplate.raymondCut, const [
+      AppleMixSegIn(
+        start: 6,
+        end: 10,
+        text: 'Omzet mencapai 500 juta per bulan',
+      ),
+      AppleMixSegIn(
+        start: 16,
+        end: 21,
+        text: 'Pedagang membeli bahan lalu menjual kopi',
+      ),
+    ], 25);
+    final parts = <String>[];
+    final pass = DepthPass(
+      1,
+      270,
+      480,
+      'raymond',
+      const [DepthMoment(0, 36, '')],
+      backdropStart: plan.backdropStart,
+      backdropDuration: plan.backdropDuration,
+    );
+    final input = pass.append(parts, '[0:v]');
+    expect(pass.maskGraph, contains('trim=start=4.1:duration=4.5'));
+    expect(parts.join(';'), contains('[2:v]trim=duration=4.5'));
+    expect(plan.append(parts, input, 270, 480), '[vp_chart]');
+    expect(plan.inserts.length, 1);
+    final ass = plan.ass(null);
+    expect(ass, isNot(contains('Kutipan')));
+    expect(plan.stockQuery, 'coffee street vendor');
+    expect(ass, contains('PEDAGANG MEMBELI BAHAN'));
+    expect(
+      VideoPresetPlan(ClipLayoutTemplate.raymondCut, speech, 25).inserts,
+      isEmpty,
+    );
+  });
   test('Preset stays separate from layout templates', () {
     expect(kClipLayoutTemplateSpecs.where((s) => s.id.isVideoPreset), isEmpty);
     expect(

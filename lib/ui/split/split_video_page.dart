@@ -2,7 +2,7 @@ import 'package:klippod/services/klippod_ai.dart';
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
+import 'package:klippod/ui/youtube/tool_video_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,7 +23,6 @@ import 'package:klippod/ui/design/klippod_ui.dart';
 import 'package:klippod/ui/dialogs/ai_key_required_dialog.dart';
 import 'package:klippod/ui/paywall/paywall_page.dart';
 import 'package:klippod/utils/device_memory.dart';
-import 'package:klippod/utils/file_picker_guard.dart';
 import 'package:klippod/utils/manual_ranges_parser.dart';
 import 'package:klippod/widgets/player_page.dart';
 
@@ -49,6 +48,7 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
       '0:01:00 - 0:02:00\n0:02:00 - 0:03:00\n0:03:00 - 0:04:00';
 
   File? _videoFile;
+  String? _sourceUrl;
   VideoPlayerController? _controller;
   VideoSourceInfo? _sourceInfo;
   bool _ready = false;
@@ -104,21 +104,16 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
   // ── Pick video ─────────────────────────────────────────────────────────────
 
   Future<void> _pickVideo() async {
-    // System picker — no READ_MEDIA_* permission (Play photo/video policy).
     try {
-      final result = await FilePickerGuard.pickFiles(
-        () => FilePicker.platform.pickFiles(
-          type: FileType.video,
-          allowCompression: false,
-          withReadStream: true,
-          withData: false,
-        ),
-      );
-      if (result == null || result.files.isEmpty) {
-        if (mounted && !_ready) Navigator.of(context).pop();
+      await _controller?.pause();
+      if (!mounted) return;
+      final source = await pickToolVideo(context, widget.pipeline, 'Split');
+      if (!mounted) return;
+      if (source == null) {
+        if (!_ready) Navigator.of(context).pop();
         return;
       }
-      final file = await widget.pipeline.cachePickedFile(result.files.single);
+      final file = source.file;
       final ctrl = VideoPlayerController.file(file);
       VideoSourceInfo? info;
       try {
@@ -140,6 +135,7 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
       final prev = _controller;
       setState(() {
         _videoFile = file;
+        _sourceUrl = source.url;
         _controller = ctrl;
         _sourceInfo = info;
         _duration = ctrl.value.duration;
@@ -387,7 +383,7 @@ class _SplitVideoPageState extends ConsumerState<SplitVideoPage> {
         promptMode: live.groqPromptMode,
         engine: live.autoClipEngine,
         clipDurationHint: live.aiClipDurationPreset.aiPromptHint,
-        youtubeUrl: live.sourceYoutubeUrl,
+        youtubeUrl: _sourceUrl,
       );
       }
       creepTimer.cancel();

@@ -3,6 +3,12 @@ import 'package:klippod/models/clip_models.dart';
 import 'package:klippod/services/render/duet_column_layout.dart';
 
 void main() {
+  test('Retired layout restores Portrait Clean without changing Podcast Side', () {
+    expect(savedLayoutTemplateName('podcastFocus'), 'portraitClean');
+    expect(savedLayoutTemplateName('podcastSide'), 'podcastSide');
+    expect(savedLayoutTemplateName(null), isNull);
+  });
+
   test('duet_column id and label match desktop', () {
     final spec = clipLayoutTemplateSpec(ClipLayoutTemplate.duet_column);
     expect(spec.id.name, 'duet_column');
@@ -27,7 +33,6 @@ void main() {
         'portraitBlur',
         'gamerLeft',
         'gamerRight',
-        'podcastFocus',
         'podcastSide',
         'cinematic',
         'roundedCornerVideo',

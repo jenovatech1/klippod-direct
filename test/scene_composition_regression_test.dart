@@ -98,10 +98,12 @@ void main() {
         ],
       );
       expect(output.path, isNot(source.path));
-      expect(
-        args[args.indexOf('-filter_complex') + 1],
-        contains('trim=start=10.000:end=12.000'),
-      );
+      // The input seeks to the source start before applying relative filters.
+      expect(args.indexOf('-ss'), inInclusiveRange(0, args.indexOf('-i') - 1));
+      expect(args[args.indexOf('-ss') + 1], '10.000');
+      final filters = args[args.indexOf('-filter_complex') + 1];
+      expect(filters, contains('[0:v]trim=start=0.000:end=2.000'));
+      expect(filters, contains('[0:a]atrim=start=0.000:end=2.000'));
     },
   );
   test(

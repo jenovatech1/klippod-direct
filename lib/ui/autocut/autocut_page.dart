@@ -5,7 +5,7 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:file_picker/file_picker.dart';
+import 'package:klippod/ui/youtube/tool_video_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_player/video_player.dart';
@@ -26,7 +26,6 @@ import 'package:klippod/ui/design/klippod_ui.dart';
 import 'package:klippod/ui/paywall/paywall_page.dart';
 import 'package:klippod/ui/dialogs/ai_key_required_dialog.dart';
 import 'package:klippod/utils/device_memory.dart';
-import 'package:klippod/utils/file_picker_guard.dart';
 import 'package:klippod/widgets/player_page.dart';
 
 // ── Preset (1:1 dengan Template di klip detail / kClipLayoutTemplateSpecs) ────
@@ -55,14 +54,6 @@ SubtitleStyle _defaultAutocutSubtitle(ClipLayoutTemplate id) {
   const white = Color(0xFFFFFFFF);
   const clear = Color(0x00000000);
   return switch (id) {
-    ClipLayoutTemplate.podcastFocus => const SubtitleStyle(
-      captionStyle: SubtitleCaptionStyle.opusBeat,
-      verticalOffset: 0.75,
-      subtitleOffsetMs: 120,
-      activeBackgroundColor: Color(0xFFFF4D9E),
-      textColor: white,
-      backgroundColor: clear,
-    ),
     ClipLayoutTemplate.gamerLeft ||
     ClipLayoutTemplate.gamerRight ||
     ClipLayoutTemplate.cinematic => const SubtitleStyle(
@@ -218,22 +209,17 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
   // ── Video ─────────────────────────────────────────────────────────────────
 
   Future<void> _pickVideo() async {
-    // System picker — no READ_MEDIA_* permission (Play photo/video policy).
     try {
-      final result = await FilePickerGuard.pickFiles(
-        () => FilePicker.platform.pickFiles(
-          type: FileType.video,
-          allowCompression: false,
-          withReadStream: true,
-          withData: false,
-        ),
-      );
-      if (result == null || result.files.isEmpty) {
-        if (mounted && !_ready) Navigator.of(context).pop();
+      await _controller?.pause();
+      if (!mounted) return;
+      final source = await pickToolVideo(context, widget.pipeline, 'Template');
+      if (!mounted) return;
+      if (source == null) {
+        if (!_ready) Navigator.of(context).pop();
         return;
       }
-      final cached = await widget.pipeline.cachePickedFile(result.files.single);
-      await _loadVideoFromFile(cached);
+      final file = source.file;
+      await _loadVideoFromFile(file, source: source);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -243,7 +229,7 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
     }
   }
 
-  Future<void> _loadVideoFromFile(File file) async {
+  Future<void> _loadVideoFromFile(File file, {ToolVideo? source}) async {
     VideoSourceInfo? info;
     try {
       info = await widget.pipeline.useLocalSource(file);
@@ -277,7 +263,12 @@ class _AutocutPageState extends ConsumerState<AutocutPage> {
 
     if (info != null) {
       ref.read(clipFormProvider.notifier).markTemplateProject();
-      ref.read(clipFormProvider.notifier).setLocalFile(file, info);
+      final notifier = ref.read(clipFormProvider.notifier);
+      notifier.setLocalFile(file, info);
+      if (source != null) {
+        notifier.setSourceYoutubeUrl(source.url);
+        notifier.setSourceChannel(source.channel);
+      }
     }
 
     final dur = (info?.duration ?? Duration.zero) > Duration.zero

@@ -4931,6 +4931,8 @@ class ClipFormNotifier extends StateNotifier<ClipFormState> {
         final (outputFile, renderNote) = await _withRenderAbort(
           pipeline.renderClip(
             depthAsset: renderTemplate.depthAsset,
+            presetStock: renderTemplate == ClipLayoutTemplate.raymondCut
+                ? (pexels: state.pexelsApiKey, pixabay: state.pixabayApiKey) : null,
             preset: renderTemplate.isVideoPreset ? renderTemplate : null,
             source: sourceForRender,
             secondarySource: state.secondaryLocalPath == null

@@ -63,7 +63,8 @@ class YoutubeImport {
 }
 
 class YoutubePastePage extends ConsumerStatefulWidget {
-  const YoutubePastePage({super.key, required this.url, this.loadMetadata, this.fullOnly = false});
+  const YoutubePastePage({super.key, required this.url, this.loadMetadata, this.fullOnly = false, this.toolLabel});
+  final String? toolLabel;
   final bool fullOnly;
   final Future<Video> Function(String id)? loadMetadata;
   final String url;
@@ -286,7 +287,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     setState(() {
       _video = video;
       if (_manualTimes.text.trim().isEmpty) {
-        _manualTimes.text = _defaultManualTimes(video.duration!);
+        _manualTimes.text = widget.toolLabel == null
+            ? _defaultManualTimes(video.duration!)
+            : '0:00 - ${_time(video.duration! > const Duration(minutes: 1) ? const Duration(minutes: 1) : video.duration!)}';
       }
     });
   });
@@ -903,6 +906,9 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
       videoDuration: _video!.duration,
     );
     if (!parsed.isValid) throw FormatException(parsed.issues.first.message);
+    if (widget.toolLabel != null && parsed.segments.length != 1) {
+      throw const FormatException('Pilih satu bagian video.');
+    }
     return parsed.segments;
   }
 
@@ -949,7 +955,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
   }) => _run('Memuat pilihan kualitas…', () async {
     final video = _video!;
     final ranges = full ? <ClipSegment>[] : _ranges();
-    if (!full && ranges.any((r) => alreadyClipped(_history, r))) {
+    if (widget.toolLabel == null && !full && ranges.any((r) => alreadyClipped(_history, r))) {
       final proceed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -1237,7 +1243,7 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
     final count = _manual ? (manual?.segments.length ?? 0) : _selected.length;
     final showResults = !dirty && _suggestions.isNotEmpty;
     return Scaffold(
-      appBar: AppBar(title: const Text('Klip dari YouTube')),
+      appBar: AppBar(title: Text(widget.toolLabel ?? 'Klip dari YouTube')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -1267,7 +1273,37 @@ class _YoutubePastePageState extends ConsumerState<YoutubePastePage> {
                   ),
                 ),
               const SizedBox(height: 18),
-              if (!_busy && _resume == null && widget.fullOnly)
+              if (!_busy && _resume == null && widget.toolLabel != null) ...[
+                Text('Ambil satu bagian', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _manualTimes,
+                  onChanged: (_) => setState(() {}),
+                  decoration: InputDecoration(
+                    labelText: 'Mulai – selesai',
+                    hintText: '0:30 - 1:45',
+                    helperText: 'Contoh  0:30 - 1:45',
+                    errorText: issue?.message ?? (count > 1 ? 'Pilih satu bagian saja.' : null),
+                    errorMaxLines: 3,
+                    suffixIcon: IconButton(
+                      tooltip: 'Preview bagian ini',
+                      icon: const Icon(Icons.play_circle_outline_rounded),
+                      onPressed: count == 1 && issue == null
+                          ? () => _playMoment(manual!.segments.single) : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: count == 1 && issue == null ? () => _download(full: false) : null,
+                  icon: const Icon(Icons.content_cut_rounded),
+                  label: const Text('Gunakan bagian ini'),
+                ),
+                TextButton(
+                  onPressed: () => _download(full: true),
+                  child: const Text('Unduh video penuh'),
+                ),
+              ] else if (!_busy && _resume == null && widget.fullOnly)
                 FilledButton(
                   onPressed: () => _download(full: true),
                   child: const Text('Unduh video penuh untuk Preset'),

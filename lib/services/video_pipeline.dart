@@ -3172,6 +3172,7 @@ class VideoPipeline {
 
   Future<(File, String)> renderClip({
     ClipLayoutTemplate? preset,
+    ({String pexels,String pixabay})? presetStock,
     String? depthAsset,
     required File source,
     File? secondarySource,
@@ -3669,6 +3670,7 @@ class VideoPipeline {
       }) => _renderByTranscoding(
         depthAsset:depthAsset,
         presetPlan: presetPlan,
+        presetStock: presetStock,
         source: safe.$1,
         secondarySource: secondarySource,
         segment: segment,
@@ -4573,6 +4575,7 @@ class VideoPipeline {
   }
 
   Future<(File, String)> _renderByTranscoding({
+    ({String pexels,String pixabay})? presetStock,
     VideoPresetPlan? presetPlan,
     String? depthAsset,
     required File source,
@@ -4790,9 +4793,11 @@ class VideoPipeline {
           ? (titleCardOverlay?.textEnd ?? startDuration + const Duration(milliseconds:2200)) - startDuration
           : Duration.zero,
     );
-    final depth = presetPlan?.midnight == true ? DepthPass(
+    final depth = presetPlan != null ? DepthPass(
       nextInput + (watermarkRaw != null ? 1 : 0) + (introBake != null ? 2 : 0),
-      dims.width, dims.height, 'midnight', const [DepthMoment(0, 36, '')],
+      dims.width, dims.height, presetPlan.midnight ? 'midnight' : 'raymond', const [DepthMoment(0, 36, '')],
+      backdropStart: presetPlan.backdropStart, backdropDuration: presetPlan.backdropDuration,
+      stockQuery: presetPlan.midnight ? null : presetPlan.stockQuery, stockKeys: presetStock,
     ) : depthAsset == null || depthMoments.isEmpty ? null : DepthPass(
       nextInput + (watermarkRaw != null ? 1 : 0) + (introBake != null ? 2 : 0),
       dims.width, dims.height, depthAsset, depthMoments,

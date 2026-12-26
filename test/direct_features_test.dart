@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:klippod/ui/youtube/tool_video_source.dart';
 import 'dart:convert';
 import 'package:klippod/services/groq_service.dart';
 import 'package:http/http.dart' as http;
@@ -88,6 +89,40 @@ class _Media implements MuxedStreamInfo {
 }
 
 void main() {
+  test('Tool picker accepts video links only', () {
+    const watch = 'https://www.youtube.com/watch?v=sk2EY0KjQz0';
+    for(final url in [watch,'youtu.be/sk2EY0KjQz0?t=10','https://m.youtube.com/shorts/sk2EY0KjQz0']) {
+      expect(toolYoutubeUrl(url),watch);
+    }
+    expect(toolYoutubeUrl('https://youtube.com/@channel'),isNull);
+    expect(toolYoutubeUrl('https://notyoutube.com/watch?v=sk2EY0KjQz0'),isNull);
+  });
+  testWidgets('Cam source offers one range or full video without AI', (tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final old = PathProviderPlatform.instance;
+    PathProviderPlatform.instance = _Unavailable();
+    addTearDown(() => PathProviderPlatform.instance = old);
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(ProviderScope(child: MaterialApp(
+      home: YoutubePastePage(toolLabel:'Cam · Video atas',url:'https://youtu.be/sk2EY0KjQz0',
+        loadMetadata:(id)async=>Video(VideoId(id),'Video','Channel',
+          ChannelId('UCX6OQ3DkcsbYNE6H8uQQuVA'),null,null,null,'',const Duration(minutes:3),
+          ThumbnailSet(id),null,const Engagement(400,null,null),false)))));
+    await tester.pumpAndSettle();
+    expect(find.text('Cari momen'), findsNothing);
+    expect(find.text('Unduh video penuh'), findsOneWidget);
+    final button=find.widgetWithText(FilledButton,'Gunakan bagian ini');
+    expect(tester.widget<FilledButton>(button).onPressed,isNotNull);
+    await tester.enterText(find.byType(TextField),'0:30 - 3:30');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(button).onPressed,isNull);
+    await tester.enterText(find.byType(TextField),'0:30 - 1:30');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(button).onPressed,isNotNull);
+  });
   test('Clip prompt reaches AI and preserves hook and time', () async {
     final groq = GroqService(
       client: MockClient((request) async {
@@ -325,15 +360,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Cari momen'));
     await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Cari otomatis'), 100, scrollable:find.byType(Scrollable).first);
     expect(find.text('Cari otomatis'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, 'Bitcoin');
     await tester.pumpAndSettle();
     expect(find.text('Atur API key'), findsOneWidget);
     expect(find.text('Cari sesuai arahan'), findsNothing);
+    await tester.ensureVisible(find.text('Waktu sendiri'));
     await tester.tap(find.text('Waktu sendiri'));
     await tester.pumpAndSettle();
-    expect(find.text('Ambil klip'), findsOneWidget);
     final input = find.byType(TextField).first;
+    expect(tester.widget<TextField>(input).controller!.text.split('\n'), hasLength(3));
+    await tester.enterText(input, '0:00 - 0:05');
+    await tester.pumpAndSettle();
+    expect(find.text('Ambil klip'), findsOneWidget);
     await tester.enterText(input, '0:00 - 0:05\n\n2:55 - 3:05');
     await tester.pumpAndSettle();
     expect(find.textContaining('Baris 3:'), findsOneWidget);

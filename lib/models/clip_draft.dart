@@ -353,7 +353,7 @@ class ClipDraft {
       layoutTemplate:
           _enumByName(
             ClipLayoutTemplate.values,
-            json['layoutTemplate'] as String?,
+            savedLayoutTemplateName(json['layoutTemplate'] as String?),
           ) ??
           ClipLayoutTemplate.none,
       gamerLayout: gamerLayoutFromJson(

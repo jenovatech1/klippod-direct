@@ -1483,7 +1483,6 @@ enum ClipLayoutTemplate {
   portraitBlur,
   gamerLeft,
   gamerRight,
-  podcastFocus,
   podcastSide,
   cinematic,
 
@@ -1496,6 +1495,10 @@ enum ClipLayoutTemplate {
   gridType,solarEcho,cobaltCut,
   midnightStory, raymondCut,
 }
+
+// Keep drafts and preferences written before the duplicate portrait layout was retired.
+String? savedLayoutTemplateName(String? value) =>
+    value == 'podcastFocus' ? ClipLayoutTemplate.portraitClean.name : value;
 
 extension VideoPresetChoice on ClipLayoutTemplate {
   bool get isVideoPreset =>
@@ -1609,14 +1612,6 @@ const kClipLayoutTemplateSpecs = <ClipLayoutTemplateSpec>[
       faceScale: 2.5,
       gameScale: 1.0,
     ),
-  ),
-  ClipLayoutTemplateSpec(
-    id: ClipLayoutTemplate.podcastFocus,
-    label: 'Podcast Focus',
-    description: 'Layout standar (subtitle tetap dipilih terpisah)',
-    ratio: RatioOption.portrait916,
-    layout: GamerLayoutConfig(),
-    preferEmphasisZoom: true,
   ),
   ClipLayoutTemplateSpec(
     id: ClipLayoutTemplate.podcastSide,

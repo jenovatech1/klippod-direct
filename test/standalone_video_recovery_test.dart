@@ -91,6 +91,11 @@ void main() {
       ),
     );
     await flush(tester);
+    if (page is SplitVideoPage) {
+      expect(find.text('YouTube'), findsOneWidget);
+      await tester.tap(find.text('Galeri'));
+      await flush(tester);
+    }
     return container;
   }
 
@@ -151,6 +156,21 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Template offers both sources and rejects invalid YouTube links', (tester) async {
+    await showPage(tester, AutocutPage(pipeline: _Pipeline(audio)));
+    expect(find.text('Galeri'), findsOneWidget);
+    await tester.tap(find.text('YouTube'));
+    await flush(tester);
+    await tester.enterText(find.byType(TextField).last, 'https://example.org/');
+    await tester.tap(find.text('Lihat video'));
+    await flush(tester);
+    expect(find.text('Masukkan tautan satu video YouTube.'), findsOneWidget);
+    await tester.tap(find.text('Galeri'));
+    await flush(tester);
+    expect(find.byTooltip('Ganti video'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Bagi Video restores controls after splitting fails', (
     tester,
   ) async {
@@ -200,6 +220,8 @@ void main() {
           .join(' | '),
     );
     await tester.tap(find.byTooltip('Ganti video'));
+    await flush(tester);
+    await tester.tap(find.text('Galeri'));
     await flush(tester);
     expect(find.textContaining('Siap potong 1 klip hasil AI'), findsNothing);
     final button = tester.widget<FilledButton>(

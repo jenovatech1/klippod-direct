@@ -121,7 +121,7 @@ class DualSplitSetupPage extends ConsumerWidget {
                 const SizedBox(height: 20),
                 FilledButton(
                   onPressed: ready ? onContinue : null,
-                  child: const Text('Lanjut ke editor'),
+                  child: const Text('Lanjut'),
                 ),
                 if (!ready)
                   Padding(

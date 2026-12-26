@@ -7,7 +7,6 @@ import 'dart:ui';
 
 import 'package:klippod/services/android_app_paths.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:file_picker/file_picker.dart';
@@ -24,6 +23,7 @@ import 'package:klippod/services/video_pipeline.dart';
 import 'package:klippod/state/clip_form.dart';
 import 'package:klippod/theme/app_theme.dart';
 import 'package:klippod/ui/home/dual_split_setup_page.dart';
+import 'package:klippod/ui/home/dual_split_detail_page.dart';
 import 'package:klippod/ui/home/imported_clips_batch_page.dart';
 import 'package:klippod/ui/home/one_click_process_page.dart';
 import 'package:klippod/ui/home/project_detail_page.dart';
@@ -38,6 +38,7 @@ import 'package:klippod/ui/settings/settings_page.dart';
 import 'package:klippod/ui/dialogs/process_recovery_dialog.dart';
 import 'package:klippod/ui/dialogs/app_update_sheet.dart';
 import 'package:klippod/ui/youtube/youtube_paste_page.dart';
+import 'package:klippod/ui/youtube/tool_video_source.dart';
 import 'package:klippod/ui/youtube/channel_page.dart';
 import 'package:klippod/services/app_update_service.dart';
 import 'package:klippod/services/direct_activity.dart';
@@ -519,6 +520,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   }) async {
     final messenger = ScaffoldMessenger.of(context);
 
+    if (ref.read(clipFormProvider).projectKind == ProjectKind.dualSplit) {
+      final pipeline = ref.read(videoPipelineProvider);
+      try {
+        final source = await pickToolVideo(context, pipeline,
+            asSecondary ? 'Cam · Video bawah' : 'Cam · Video atas');
+        if (source == null || !mounted) return false;
+        await _ensurePreparingUi();
+        final ok = await _finishLocalVideo(
+          notifier: notifier, pipeline: pipeline, messenger: messenger,
+          cached: source.file, asSecondary: asSecondary,
+        );
+        if (ok && !asSecondary) {
+          notifier.setSourceYoutubeUrl(source.url);
+          notifier.setSourceChannel(source.channel);
+        }
+        if (ok && mounted && openEditorAfterPick) await _openEditor();
+        return ok;
+      } catch (e) {
+        _hidePreparingUi();
+        if (mounted) messenger.showSnackBar(SnackBar(content: Text('Gagal membuka video: $e')));
+        return false;
+      }
+    }
+
     // System picker (SAF / photo picker) — no READ_MEDIA_* runtime permission.
     // Dialog dulu, baru gallery — pas user balik dari picker loading sudah ada
     // (file_picker sering copy file dulu baru return, 1–3 detik layar kosong).
@@ -745,36 +770,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       MaterialPageRoute(builder: (_) => YoutubePastePage(url: url, fullOnly: preset)),
     );
     if (result == null) return;
-    final cached = <File>[];
     final payload = result.payload;
-    Directory? destination;
+    final List<File> cached;
     try {
-      if (!mounted) return;
-      final support = await getApplicationSupportDirectory();
-      final sources = await Directory(p.join(support.path, 'sources')).create(recursive: true);
-      destination = await sources.createTemp('yt_');
-      for (final file in payload.files) {
-        final target = p.join(destination.path, p.basename(file.path));
-        try {
-          cached.add(await file.rename(target));
-        } on FileSystemException {
-          cached.add(await file.copy(target));
-        }
-      }
+      cached = await keepYoutubeFiles(result);
     } catch (error) {
-      if (destination != null && await destination.exists()) {
-        await destination.delete(recursive: true);
-      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Gagal menyimpan klip: $error')));
       }
       return;
-    } finally {
-      try {
-        await result.folder.delete(recursive: true);
-      } on FileSystemException catch (error) {
-        debugPrint('Pembersihan cache YouTube: $error');
-      }
     }
     if (!mounted) return;
     await DirectActivity.record(payload.kind=='clips'?'clip':'full',title:payload.title??'',id:result.id,ranges:result.ranges);
@@ -866,11 +870,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           onPickSecondary: () => _pickVideo(notifier, asSecondary: true),
           onContinue: () {
             Navigator.of(ctx).pushReplacement(
-              MaterialPageRoute(builder: (_) => _projectDetailPage()),
+              MaterialPageRoute(builder: (_) => _dualSplitDetailPage()),
             );
           },
         ),
       ),
+    );
+  }
+
+  Widget _dualSplitDetailPage() {
+    final notifier = ref.read(clipFormProvider.notifier);
+    return DualSplitDetailPage(
+      pipeline: ref.read(videoPipelineProvider),
+      onPickVideo: () => _pickVideo(notifier),
+      onPickSecondaryVideo: () => _pickVideo(notifier, asSecondary: true),
+      onOpenSettings: _openSettingsPage,
+      onPickOverlayImage: _pickOverlayImage,
+      onGenerateQueue: _generateQueueAndRender,
+      onOpenRenderResults: () {
+        unawaited(_openOneClickResultsPage());
+      },
     );
   }
 
@@ -1211,7 +1230,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           if (project.secondaryLocalPath != null &&
               await File(project.secondaryLocalPath!).exists()) {
             if (!mounted) return;
-            await _openProjectDetail();
+            await Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => _dualSplitDetailPage()),
+            );
           } else {
             if (!mounted) return;
             await Navigator.of(context).push(
@@ -1222,7 +1243,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       _pickVideo(notifier, asSecondary: true),
                   onContinue: () {
                     Navigator.of(ctx).pushReplacement(
-                      MaterialPageRoute(builder: (_) => _projectDetailPage()),
+                      MaterialPageRoute(builder: (_) => _dualSplitDetailPage()),
                     );
                   },
                 ),
